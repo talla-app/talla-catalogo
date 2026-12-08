@@ -1,0 +1,25 @@
+# Revisa cada cambio y cada pull request: que el catálogo esté entero y que sus pruebas pasen.
+# Actions fijadas por SHA con su versión en un comentario, permisos mínimos y sin credenciales guardadas.
+name: Revisar
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: revisar-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  revisar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # Vuelve a dibujar los planos con el node que ya trae el equipo y los compara con los guardados.
+      - name: El catálogo entero
+        run: python3 herramientas/revisar.py .
+      - name: Pruebas
+        run: python3 -m unittest discover -s pruebas -v

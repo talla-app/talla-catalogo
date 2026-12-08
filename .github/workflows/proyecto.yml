@@ -1,0 +1,71 @@
+name: Proyecto
+
+# Llega un formulario «Publicar un proyecto». Se baja el paquete, se revisa y se deja en un pull request: no se junta nada
+# solo, lo aprueba una persona. Nada de lo que escribe quien envía se ejecuta: el texto pasa por variables de entorno y
+# Python lo lee como datos (herramientas/recibir_proyecto.py).
+on:
+  issues:
+    types: [opened]
+
+permissions: {}
+
+concurrency:
+  group: proyecto
+  cancel-in-progress: false
+
+jobs:
+  recibir:
+    if: contains(github.event.issue.labels.*.name, 'proyecto')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write        # empuja la rama del proyecto (nunca a main)
+      pull-requests: write   # abre el pull request
+      issues: write          # responde en el aviso
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Dibuja también el plano de cada pieza, con el node que ya trae el equipo (herramientas/planos.mjs). Este paso no
+      # recibe el token: solo el texto del formulario y la cuenta.
+      - name: Recibir el paquete
+        id: recibir
+        env:
+          CUERPO: ${{ github.event.issue.body }}
+          AUTOR: ${{ github.event.issue.user.login }}
+        run: python3 herramientas/recibir_proyecto.py .
+
+      - name: Dejarlo en una rama
+        if: steps.recibir.outputs.recibido == 'si'
+        env:
+          ID: ${{ steps.recibir.outputs.id }}
+          AUTOR: ${{ github.event.issue.user.login }}
+          NUMERO: ${{ github.event.issue.number }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          ORIGEN="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" bash herramientas/proponer_proyecto.sh
+
+      - name: Abrir el pull request
+        if: steps.recibir.outputs.recibido == 'si'
+        env:
+          ID: ${{ steps.recibir.outputs.id }}
+          NUMERO: ${{ github.event.issue.number }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh pr create --repo "$REPO" --base main --head "proyecto-$NUMERO" \
+            --title "Proyecto: $ID" --body-file "$RUNNER_TEMP/cuerpo-pr.md"
+          gh issue comment "$NUMERO" --repo "$REPO" \
+            --body "Gracias. El paquete pasó la revisión automática y quedó en un pull request. Una persona del proyecto lo mira antes de que aparezca en la galería."
+
+      - name: Decir por qué no entró
+        if: steps.recibir.outputs.recibido == 'no'
+        env:
+          MOTIVO: ${{ steps.recibir.outputs.motivo }}
+          NUMERO: ${{ github.event.issue.number }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh issue close "$NUMERO" --repo "$REPO" --reason "not planned" --comment "No pude recibir este proyecto. $MOTIVO"

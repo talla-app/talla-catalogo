@@ -1,0 +1,120 @@
+{
+ "reglas": [
+  "fresa",
+  "esquina",
+  "fresa-no-entra",
+  "contorno-malo",
+  "pieza-grande",
+  "hueco-borde",
+  "huecos-se-pisan",
+  "corte-en-macizo",
+  "mismo-lugar",
+  "caja-sin-espiga",
+  "extra-no-pasa",
+  "armado",
+  "no-aguanta",
+  "se-vuelca",
+  "hondo",
+  "operacion-rara",
+  "puentes",
+  "adorno",
+  "no-alcanza"
+ ],
+ "tipos": [
+  "silla",
+  "sitial",
+  "piso",
+  "piso-bar",
+  "banco",
+  "banca",
+  "sofa",
+  "mesa",
+  "mesa-centro",
+  "mesa-lateral",
+  "mesa-terraza",
+  "escritorio",
+  "cama",
+  "velador",
+  "repisa",
+  "estante",
+  "mueble",
+  "caja",
+  "organizador",
+  "lampara",
+  "lampara-pie",
+  "lampara-techo",
+  "aplique",
+  "espejo",
+  "reloj",
+  "letrero",
+  "decoracion",
+  "trofeo",
+  "maceta",
+  "juguete",
+  "utensilio",
+  "soporte",
+  "pieza"
+ ],
+ "formato_sha256": "27f04854788e519fe6d6efd3ba307ebd80dd52ea1aa878cb1b9ae4d998a65ade",
+ "catalogo": {
+  "validador": "aprendizaje_formato",
+  "categoria": false,
+  "singular": "aprendizaje",
+  "max_bytes": 262144,
+  "max_indice": 524288,
+  "max_en_indice": 4,
+  "origen": false
+ },
+ "copias": {
+  "aprendizaje_formato.py": "27f04854788e519fe6d6efd3ba307ebd80dd52ea1aa878cb1b9ae4d998a65ade",
+  "catalogo.py": "f61a3796c483c6ed2bc4e2506cd33630e934805619658b054454f9a3d394b425",
+  "foto_formato.py": "414f845688cb24771ab991119f04612c5254bd751450ec81281b48251b751eca",
+  "paquete.py": "92ff7bf807c12f99a6c811e2cc4edf785275c802f9d429ded7bd32a3791037a6",
+  "proyecto_formato.py": "febd15ef5ba84a2fbc519855e064b5e9898f8a36013c4109a9f9668c643c84d2",
+  "receta_formato.py": "19dd1aec0d6d271edf111cb0742a1092c12cde69a0fbaa8a010afd836a242918"
+ },
+ "copias_motor": {
+  "adornos.js": "5ef607c97246363b38d12a47a76044b702ced0c1ebcca4aaa733e38bcf3cc666",
+  "geometria.js": "cc333b427698087cde916ecc878e2746d2e792cb8a42742ff920ff7e49a55128",
+  "plano.js": "2a0a35b0033db84290da38be8a40491e6cc0ebc0857830a1e9f74c504380ec9b"
+ },
+ "proyectos": {
+  "validador": "proyecto_formato",
+  "local": "comunidad",
+  "singular": "proyecto",
+  "max_bytes": 409600,
+  "max_indice": 2097152,
+  "max_en_indice": 2000,
+  "origen": false,
+  "campos": [
+   "formato",
+   "id",
+   "categoria",
+   "estilo",
+   "nombre",
+   "descripcion",
+   "material",
+   "union",
+   "autor"
+  ]
+ },
+ "fotos": {
+  "validador": "foto_formato",
+  "categoria": false,
+  "singular": "foto",
+  "max_bytes": 204800,
+  "max_indice": 1048576,
+  "max_en_indice": 2000,
+  "origen": false,
+  "campos": [
+   "formato",
+   "id"
+  ]
+ },
+ "ejemplos": [
+  "banco-nordico",
+  "caja-sin-tornillos",
+  "numero-casa",
+  "repisa-con-barra"
+ ]
+}

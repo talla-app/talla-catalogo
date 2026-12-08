@@ -1,0 +1,28 @@
+name: Publicar un proyecto
+description: Comparte un proyecto que ya hiciste con Talla, con su foto. · Share a project you built with Talla, with its photo.
+title: "Proyecto"
+labels: ["proyecto"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Talla ya armó el paquete: es el archivo que termina en `-talla.zip`, en la carpeta de tu proyecto.
+        Arrástralo al recuadro de abajo, **espera a que termine de subir** y envía el formulario.
+
+        Una persona lo revisa antes de que aparezca en la galería. Queda público, a nombre de tu cuenta de GitHub.
+
+        *Talla already built the package: the file ending in `-talla.zip`, in your project folder. Drag it into the box below, wait for the upload to finish, and submit.*
+  - type: textarea
+    id: paquete
+    attributes:
+      label: El paquete · The package
+      description: Arrastra aquí el archivo `-talla.zip`. No escribas nada más. · Drag the `-talla.zip` file here.
+    validations:
+      required: true
+  - type: checkboxes
+    id: acepto
+    attributes:
+      label: Antes de enviar · Before you submit
+      options:
+        - label: El diseño y la foto son míos, en la foto no sale nada privado, y acepto publicarlos con la licencia CC BY 4.0. · The design and the photo are mine, the photo shows nothing private, and I agree to publish them under CC BY 4.0.
+          required: true

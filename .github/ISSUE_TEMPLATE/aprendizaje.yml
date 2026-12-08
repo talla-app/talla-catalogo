@@ -1,0 +1,19 @@
+name: Aprendizaje / Learning
+description: Lo abre Talla desde Ajustes, con las cuentas ya escritas. Son solo números. / Opened by Talla from Settings, with the counts already filled in. Numbers only.
+title: Aprendizaje
+labels: [aprendizaje]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Español.** Esto suma al aprendizaje de la comunidad en qué reglas fallaron los diseños de tu IA, y con qué tipo de objeto. Son nombres de reglas y números: no va tu diseño, ni lo que escribiste, ni nada de tu computador. Queda público, a nombre de tu cuenta de GitHub. Un programa lo suma y cierra este aviso solo.
+
+        **English.** This adds to the community's learning which rules your AI's designs failed, and with which kind of object. It is rule names and numbers: not your design, not what you wrote, nothing from your computer. It is public, under your GitHub account. A program adds it and closes this issue on its own.
+  - type: textarea
+    id: cuentas
+    attributes:
+      label: Cuentas / Counts
+      description: "Lo escribe Talla. Tiene esta forma: tipo.regla:veces, separados por comas. / Written by Talla. It looks like this: kind.rule:count, separated by commas."
+      placeholder: lampara-techo.fresa-no-entra:2,banco.no-aguanta:1
+      render: text
+    validations: { required: true }

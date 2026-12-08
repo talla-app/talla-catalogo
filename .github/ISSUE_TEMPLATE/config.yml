@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Una falla o una idea para Talla / A bug or an idea for Talla
+    url: https://github.com/talla-app/talla/issues/new/choose
+    about: Lo que tiene que ver con la app va en su repo. / Anything about the app goes in its own repo.

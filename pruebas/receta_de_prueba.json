@@ -1,0 +1,250 @@
+{
+ "formato": 2,
+ "id": "numero-casa",
+ "categoria": "letrero",
+ "estilo": "mid-century",
+ "nombre": {
+  "es": "Número de casa",
+  "en": "House number"
+ },
+ "descripcion": {
+  "es": "Dos dígitos de 15 cm para la reja, en PVC espumado de 10 mm.",
+  "en": "Two 15 cm digits for the gate, in 10 mm foam PVC."
+ },
+ "material": {
+  "tipo": "pvc",
+  "grueso": 10.0,
+  "plancha": [
+   1220.0,
+   2440.0
+  ]
+ },
+ "union": "pegado",
+ "parametros": {
+  "alto": 150.0,
+  "ancho": 80.0,
+  "separacion": 20.0
+ },
+ "piezas": [
+  {
+   "id": "digito",
+   "cantidad": 2,
+   "contorno": [
+    [
+     "M",
+     18.0,
+     0.0
+    ],
+    [
+     "L",
+     62.0,
+     0.0
+    ],
+    [
+     "A",
+     18.0,
+     18.0,
+     0,
+     0,
+     1,
+     80.0,
+     18.0
+    ],
+    [
+     "L",
+     80.0,
+     132.0
+    ],
+    [
+     "A",
+     18.0,
+     18.0,
+     0,
+     0,
+     1,
+     62.0,
+     150.0
+    ],
+    [
+     "L",
+     18.0,
+     150.0
+    ],
+    [
+     "A",
+     18.0,
+     18.0,
+     0,
+     0,
+     1,
+     0.0,
+     132.0
+    ],
+    [
+     "L",
+     0.0,
+     18.0
+    ],
+    [
+     "A",
+     18.0,
+     18.0,
+     0,
+     0,
+     1,
+     18.0,
+     0.0
+    ],
+    [
+     "Z"
+    ]
+   ],
+   "huecos": [
+    [
+     [
+      "M",
+      26.0,
+      18.0
+     ],
+     [
+      "L",
+      54.0,
+      18.0
+     ],
+     [
+      "A",
+      8.0,
+      8.0,
+      0,
+      0,
+      1,
+      62.0,
+      26.0
+     ],
+     [
+      "L",
+      62.0,
+      124.0
+     ],
+     [
+      "A",
+      8.0,
+      8.0,
+      0,
+      0,
+      1,
+      54.0,
+      132.0
+     ],
+     [
+      "L",
+      26.0,
+      132.0
+     ],
+     [
+      "A",
+      8.0,
+      8.0,
+      0,
+      0,
+      1,
+      18.0,
+      124.0
+     ],
+     [
+      "L",
+      18.0,
+      26.0
+     ],
+     [
+      "A",
+      8.0,
+      8.0,
+      0,
+      0,
+      1,
+      26.0,
+      18.0
+     ],
+     [
+      "Z"
+     ]
+    ]
+   ],
+   "operaciones": [
+    {
+     "fresa": "o-flute-6",
+     "profundidad": 10.0,
+     "pasada": 4,
+     "tipo": "contorno",
+     "lado": "fuera",
+     "puentes": 4,
+     "rampa": 20.0
+    }
+   ]
+  }
+ ],
+ "ensamble": [
+  {
+   "pieza": "digito",
+   "copia": 0,
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot": [
+    0,
+    0,
+    0
+   ],
+   "explota": [
+    -70.0,
+    0.0,
+    40.0
+   ]
+  },
+  {
+   "pieza": "digito",
+   "copia": 1,
+   "pos": [
+    100.0,
+    0.0,
+    0.0
+   ],
+   "rot": [
+    0,
+    0,
+    0
+   ],
+   "explota": [
+    70.0,
+    0.0,
+    40.0
+   ]
+  }
+ ],
+ "armado": [
+  {
+   "paso": 1,
+   "texto": {
+    "es": "Lija el canto de los dos dígitos con grano 180.",
+    "en": "Sand the edges of both digits with 180 grit."
+   },
+   "piezas": [
+    "digito"
+   ]
+  },
+  {
+   "paso": 2,
+   "texto": {
+    "es": "Pégalos a la reja con cinta de doble contacto para exterior, separados 20 mm.",
+    "en": "Stick them to the gate with outdoor double-sided tape, 20 mm apart."
+   }
+  }
+ ],
+ "etiquetas": [
+  "facil",
+  "primera-pieza"
+ ]
+}

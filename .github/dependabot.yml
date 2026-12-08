@@ -1,0 +1,6 @@
+# Sube las actions cuando sale una versión nueva (van fijadas por SHA, con su versión en un comentario).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

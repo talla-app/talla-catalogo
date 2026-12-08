@@ -1,0 +1,895 @@
+"""Formato y validación de una receta de Talla. Solo datos: de una receta nunca se ejecuta nada.
+
+Una receta describe QUÉ hacer, nunca CÓMO moverse. No trae código G, ni coordenadas de máquina, ni velocidades: trae contornos en
+milímetros y operaciones de un tipo conocido con números dentro de rangos conocidos. Con esos números la interfaz arma la vista
+previa y el host arma el código G, para que lo que ves sea lo que se corta. Una receta que llega de la IA o de la comunidad pasa
+por aquí antes de tocar el disco.
+
+Este archivo es el MISMO en talla (bin/) y en talla-catalogo (herramientas/): si cambia aquí, cambia allá (las pruebas de los dos
+repos lo revisan), y la misma regla vive en ui/receta.js (validarReceta). Casos compartidos en pruebas/casos.json (sección
+«recetas»). Es el `validador` de la pieza «catálogo» (bin/catalogo.py, app.json → catalogo): el índice, la descarga, la huella y lo
+instalado son de la pieza; aquí solo `validar`, `FORMATO`, `CATEGORIAS`, `ESTILOS` y `CAMPOS`.
+
+{
+  "formato": 2,
+  "id": "banco-nordico",                      # minúsculas, números y guiones (≤ 60)
+  "categoria": "banco",                       # el TIPO de objeto: una de CATEGORIAS. De aquí sale qué peso aguanta
+  "estilo": "escandinavo",                    # opcional, una clave de ESTILOS, con sus propiedades de medida
+  "nombre": {"es": "…", "en": "…"},           # ≤ 80 caracteres; «es» obligatorio
+  "descripcion": {"es": "…"},                 # ≤ 200
+  "material": {"tipo": "mdf", "grueso": 15,   # tipo: uno de MATERIALES; grueso y plancha en mm
+               "plancha": [1520, 2440]},
+  "union": "caja-y-espiga",                   # una de UNIONES: así se pide «con o sin tornillos»
+  "parametros": {"ancho": 900, "alto": 450},  # los que la persona mueve; nombre [a-z][a-z0-9_]*, valor en MM
+  "piezas": [{
+    "id": "lateral", "cantidad": 2,
+    "contorno": [["M", 0, 0], ["L", 300, 0], ["Z"]],   # cerrado, en mm, cara arriba
+    "huecos": [[["M", 40, 40], ["L", 80, 40], ["Z"]]], # opcional
+    "operaciones": [{"tipo": "contorno", "fresa": "recta-6", "profundidad": 15, "pasada": 3,
+                     "lado": "fuera", "puentes": 4}]
+  }],
+  "ensamble": [{"pieza": "lateral", "copia": 0, "pos": [0, 0, 0], "rot": [0, 90, 0],
+                "explota": [-220, 0, 0]}],   # explota: a dónde se va en la vista explosionada
+  "armado": [{"paso": 1, "texto": {"es": "…"}, "piezas": ["lateral"]}],
+  "extras": [{"id": "barra", "forma": "barra-redonda", "material": "acero",   # opcional: lo que NO corta la CNC
+              "medidas": [10], "largo": 600, "cantidad": 1, "corte": "mano"}],
+  "autor": "…", "etiquetas": ["…"]            # opcionales
+}
+
+Los `extras` son parte del proyecto pero no de la máquina: una barra de fierro, un tubo, un listón. Se ponen en `ensamble` con
+su id, igual que una pieza, y nunca llevan operaciones. Sin ellos, una repisa con barra se dibujaba como dos tablas en el aire.
+"""
+import math
+import re
+
+FORMATO = 2
+# Los formatos que todavía se leen. El 1 llamaba «categoria» a la familia («mueble») y no tenía «estilo»; `migrar` lo sube.
+FORMATOS_LEIDOS = (1, 2)
+
+# El tipo de objeto, y es más que una etiqueta para buscar: dice cuánto peso tiene que aguantar (ui/motor/resiste.js → CARGAS).
+# Un «banco» aguanta a una persona sentada; una «lampara» no aguanta a nadie. Por eso cambió de significado en el formato 2:
+# antes decía la familia («mueble»), que no alcanza para calcular nada.
+# Van ordenados por familia: «mesa» sola no dice si es de comedor, de centro o de terraza, y cada una mide distinto. La familia
+# es para encontrar el tipo en la pantalla; en la receta va el tipo, no la familia.
+SECCIONES = {
+    "asientos": ("silla", "sitial", "piso", "piso-bar", "banco", "banca", "sofa"),
+    "mesas": ("mesa", "mesa-centro", "mesa-lateral", "mesa-terraza", "escritorio"),
+    "dormitorio": ("cama", "velador"),
+    "guardar": ("repisa", "estante", "mueble", "caja", "organizador"),
+    "luz": ("lampara", "lampara-pie", "lampara-techo", "aplique"),
+    "adorno": ("espejo", "reloj", "letrero", "decoracion", "trofeo"),
+    "otros": ("maceta", "juguete", "utensilio", "soporte", "pieza"),
+}
+CATEGORIAS = tuple(t for ts in SECCIONES.values() for t in ts)
+
+
+def _tipo(medidas, materiales, grueso, cuelga="", intemperie=False):
+    return {"medidas": medidas, "materiales": materiales, "grueso": grueso, "cuelga": cuelga, "intemperie": intemperie}
+
+
+# La ficha de cada tipo de objeto: lo que se sabe de él ANTES de diseñarlo.
+#   medidas     lo que mide normalmente, en mm, como (desde, hasta). «asiento» y «cubierta» son alturas desde el suelo.
+#   materiales  en qué se hace bien, del mejor al que también sirve. Un asiento no va en MDF; lo que cuelga va en algo liviano.
+#   grueso      entre cuánto y cuánto conviene la plancha, en mm.
+#   cuelga      "" (se apoya), "pared" o "techo". Lo que cuelga tiene que pesar poco y traer por dónde fijarlo.
+#   intemperie  vive afuera: el agua tiene que correr, y el MDF no sirve.
+# Son medidas de manual y criterio de taller, no una norma ni una medición. No se usan para rechazar una receta: van al pedido
+# de la IA (bin/receta.py) y a la explicación de la pantalla, y de aquí sale el material y el grueso que Talla sugiere
+# (ui/motor/muestras.js → PERFILES y sugiere; pruebas/test_app.py revisa que las dos tablas sean la misma).
+TIPOS = {
+    "silla": _tipo({"asiento": (430, 470), "ancho": (400, 480), "fondo": (400, 450), "alto": (780, 900)}, ("terciado", "pino", "nativa"), (15, 20)),
+    "sitial": _tipo({"asiento": (380, 430), "ancho": (600, 800), "fondo": (500, 650), "alto": (700, 850)}, ("terciado", "pino", "nativa"), (18, 20)),
+    "piso": _tipo({"asiento": (430, 480), "ancho": (300, 380)}, ("terciado", "pino", "nativa"), (18, 20)),
+    "piso-bar": _tipo({"asiento": (630, 780), "ancho": (320, 400)}, ("terciado", "pino", "nativa"), (18, 20)),
+    "banco": _tipo({"asiento": (430, 470), "ancho": (800, 1400), "fondo": (300, 400)}, ("terciado", "pino", "nativa", "mdf"), (15, 20)),
+    "banca": _tipo({"asiento": (430, 460), "ancho": (1000, 1500), "fondo": (400, 500), "alto": (800, 900)}, ("pino", "nativa", "terciado"), (18, 30)),
+    "sofa": _tipo({"asiento": (400, 450), "ancho": (1400, 2000), "fondo": (750, 900), "alto": (750, 900)}, ("terciado", "pino"), (18, 20)),
+    "mesa": _tipo({"cubierta": (730, 760), "ancho": (1200, 1800), "fondo": (750, 900)}, ("terciado", "pino", "nativa", "mdf"), (18, 30)),
+    "mesa-centro": _tipo({"cubierta": (350, 450), "ancho": (800, 1200), "fondo": (450, 650)}, ("terciado", "pino", "nativa", "mdf"), (15, 18)),
+    "mesa-lateral": _tipo({"cubierta": (500, 600), "ancho": (350, 500), "fondo": (350, 500)}, ("terciado", "pino", "mdf", "nativa"), (12, 18)),
+    "mesa-terraza": _tipo({"cubierta": (720, 750), "ancho": (700, 1500), "fondo": (700, 900)}, ("pino", "nativa", "terciado"), (18, 30), intemperie=True),
+    "escritorio": _tipo({"cubierta": (720, 750), "ancho": (1000, 1500), "fondo": (550, 700)}, ("terciado", "mdf", "pino"), (18, 20)),
+    "cama": _tipo({"cubierta": (250, 400), "ancho": (900, 2000), "largo": (1900, 2000)}, ("pino", "terciado", "nativa"), (18, 30)),
+    "velador": _tipo({"cubierta": (450, 600), "ancho": (350, 500), "fondo": (300, 400)}, ("mdf", "terciado", "pino"), (12, 18)),
+    "repisa": _tipo({"ancho": (400, 1200), "fondo": (150, 300)}, ("pino", "terciado", "mdf", "nativa"), (15, 20), cuelga="pared"),
+    "estante": _tipo({"alto": (800, 1900), "ancho": (600, 900), "fondo": (250, 350)}, ("terciado", "mdf", "pino"), (15, 18)),
+    "mueble": _tipo({"alto": (700, 900), "ancho": (600, 1200), "fondo": (350, 500)}, ("mdf", "terciado", "pino"), (15, 18)),
+    "caja": _tipo({"ancho": (150, 500)}, ("terciado", "mdf", "pino", "acrilico"), (6, 18)),
+    "organizador": _tipo({"ancho": (150, 400)}, ("mdf", "terciado", "acrilico"), (3, 9)),
+    "lampara": _tipo({"alto": (300, 500), "diametro": (150, 350)}, ("terciado", "acrilico", "mdf"), (3, 9)),
+    "lampara-pie": _tipo({"alto": (1300, 1700), "diametro": (300, 450)}, ("terciado", "pino", "mdf"), (9, 18)),
+    "lampara-techo": _tipo({"alto": (150, 350), "diametro": (250, 500)}, ("terciado", "acrilico", "policarbonato"), (3, 6), cuelga="techo"),
+    "aplique": _tipo({"alto": (150, 350), "ancho": (120, 250), "fondo": (80, 150)}, ("terciado", "acrilico", "mdf"), (3, 9), cuelga="pared"),
+    "espejo": _tipo({"alto": (400, 1500), "ancho": (300, 800)}, ("mdf", "terciado", "pino"), (9, 18), cuelga="pared"),
+    "reloj": _tipo({"diametro": (200, 400)}, ("mdf", "terciado", "acrilico"), (3, 9), cuelga="pared"),
+    "letrero": _tipo({"alto": (150, 600), "ancho": (300, 1200)}, ("mdf", "pvc", "acrilico", "aluminio-compuesto", "terciado"), (3, 15)),
+    "decoracion": _tipo({}, ("mdf", "terciado", "acrilico"), (3, 15)),
+    "trofeo": _tipo({"alto": (150, 350)}, ("acrilico", "mdf", "terciado"), (3, 15)),
+    "maceta": _tipo({"alto": (200, 500), "ancho": (200, 500)}, ("pino", "terciado", "nativa", "pvc"), (10, 18), intemperie=True),
+    "juguete": _tipo({}, ("terciado", "pino", "nativa"), (6, 18)),
+    "utensilio": _tipo({}, ("nativa", "pino"), (18, 25)),
+    "soporte": _tipo({}, ("terciado", "mdf", "acrilico"), (6, 15)),
+    "pieza": _tipo({}, ("mdf", "terciado", "acrilico"), (3, 18)),
+}
+#: Cómo se dice cada medida de la ficha. Los nombres son los de «parametros»: minúsculas y sin tildes.
+MEDIDAS_TIPO = {
+    "asiento": "asiento a {a}–{b} mm del suelo", "cubierta": "cubierta a {a}–{b} mm del suelo", "alto": "alto total de {a}–{b} mm",
+    "ancho": "ancho de {a}–{b} mm", "fondo": "fondo de {a}–{b} mm", "largo": "largo de {a}–{b} mm",
+    "diametro": "diámetro de {a}–{b} mm",
+}
+
+
+def tipo_en_palabras(tipo):
+    """Lo que la ficha del tipo le pide a un diseño, en frases para la IA. Vacío si el tipo no tiene nada que decir."""
+    t = TIPOS.get(tipo)
+    if not t:
+        return []
+    ls = []
+    if t["medidas"]:
+        ls.append("Medidas usuales de este tipo de objeto: "
+                  + ", ".join(MEDIDAS_TIPO[k].format(a=a, b=b) for k, (a, b) in t["medidas"].items())
+                  + ". Si la persona pide otras medidas, valen las suyas.")
+    if t["cuelga"] == "techo":
+        ls.append("Cuelga del techo: tiene que pesar poco. Piezas delgadas y caladas, nada macizo, y un punto firme al centro "
+                  "de donde colgarlo.")
+    elif t["cuelga"] == "pared":
+        ls.append("Va fijo a la pared: dale por dónde fijarlo (agujeros para tornillos o un listón atrás) y que pese poco.")
+    if t["intemperie"]:
+        ls.append("Vive a la intemperie: que el agua corra y no se junte (tablillas separadas o agujeros de desagüe).")
+    return ls
+
+# Cómo se leía «categoria» en el formato 1. Lo que no se puede saber queda en «mueble» o «decoracion»: no se inventa un tipo.
+CATEGORIAS_1 = ("mueble", "letrero", "trofeo", "caja", "juguete", "utensilio", "pieza", "decoracion")
+
+CAMPOS = {"formato", "id", "categoria", "estilo", "nombre", "descripcion", "material", "union", "parametros",
+          "piezas", "ensamble", "armado", "extras", "autor", "etiquetas"}
+
+# Los estilos, con sus PROPIEDADES, no solo su nombre. Un estilo no es una palabra que se pone en la ficha: son decisiones de
+# medida que se pueden seguir y revisar. `radio` es el rango del radio de las esquinas en mm, `forma` qué hace con las esquinas
+# y `peso` cuánto pesa a la vista (FORMAS_ESTILO y PESOS_ESTILO; valen para cualquier objeto, no solo para un mueble), `patas`
+# cómo se para, `canto` cómo se termina el borde, `materiales` con qué se hace, y `junta` si el encaje se ve a propósito.
+# Esto va al pedido de la IA (contrato()) y a la ficha del proyecto. No se usa para rechazar una receta: el estilo es gusto, no
+# seguridad, y una receta linda en otro material sigue siendo cortable.
+ESTILOS = {
+    "mid-century": {
+        "radio": (12.0, 40.0), "forma": "curvas", "peso": "liviano",
+        "patas": "inclinadas y finas", "canto": "redondeado",
+        "materiales": ("pino", "terciado", "nativa"), "junta": False,
+        "dice": {"es": "Patas inclinadas y finas, esquinas bien redondeadas, madera clara a la vista y ningún adorno pegado.",
+                 "en": "Splayed tapered legs, generous rounded corners, pale wood on show and no applied ornament."},
+    },
+    "japandi": {
+        "radio": (2.0, 10.0), "forma": "rectas", "peso": "liviano", "patas": "rectas, al ras", "canto": "chaflán",
+        "materiales": ("pino", "terciado", "nativa", "mdf"), "junta": True,
+        "dice": {"es": "Líneas rectas y calmadas, esquinas apenas suavizadas, el encaje a la vista como único detalle.",
+                 "en": "Calm straight lines, barely softened corners, the joint itself as the only detail."},
+    },
+    "escandinavo": {
+        "radio": (8.0, 25.0), "forma": "curvas", "peso": "liviano", "patas": "rectas y separadas", "canto": "redondeado",
+        "materiales": ("pino", "terciado", "mdf"), "junta": False,
+        "dice": {"es": "Liviano y claro: patas separadas, nada macizo, mucho aire bajo el mueble.",
+                 "en": "Light and pale: legs set apart, nothing heavy, plenty of air under the piece."},
+    },
+    "industrial": {
+        "radio": (0.0, 6.0), "forma": "chaflan", "peso": "medio", "patas": "marco a la vista", "canto": "vivo",
+        "materiales": ("terciado", "mdf", "aluminio-compuesto"), "junta": True,
+        "dice": {"es": "Se ve cómo está hecho: tornillos a la vista, cantos vivos, nada tapado.",
+                 "en": "You can see how it is made: screws on show, sharp edges, nothing hidden."},
+    },
+    "brutalista": {
+        "radio": (0.0, 2.0), "forma": "vivas", "peso": "macizo", "patas": "zócalo macizo", "canto": "vivo",
+        "materiales": ("mdf", "terciado"), "junta": True,
+        "dice": {"es": "Bloques macizos, esquinas sin redondear, el peso a la vista.",
+                 "en": "Solid blocks, corners left sharp, the weight on show."},
+    },
+    "shaker": {
+        "radio": (3.0, 12.0), "forma": "rectas", "peso": "medio", "patas": "rectas, cuadradas", "canto": "chaflán",
+        "materiales": ("pino", "nativa", "mdf"), "junta": False,
+        "dice": {"es": "Sencillo y honesto: proporciones tranquilas, nada que no sirva para algo.",
+                 "en": "Plain and honest: quiet proportions, nothing that does not do a job."},
+    },
+    "art-deco": {
+        "radio": (6.0, 20.0), "forma": "escalon", "peso": "medio", "patas": "zócalo escalonado", "canto": "chaflán",
+        "materiales": ("mdf", "terciado", "acrilico"), "junta": False,
+        "dice": {"es": "Simetría, escalones y abanicos: el adorno es geométrico y va calado en la pieza.",
+                 "en": "Symmetry, steps and fans: the ornament is geometric and cut into the part."},
+    },
+    "rustico": {
+        "radio": (10.0, 30.0), "forma": "curvas", "peso": "macizo", "patas": "gruesas", "canto": "redondeado",
+        "materiales": ("pino", "nativa"), "junta": True,
+        "dice": {"es": "Secciones gruesas, encaje grande a la vista, nada fino ni pulido.",
+                 "en": "Thick sections, big visible joinery, nothing fine or polished."},
+    },
+}
+
+#: Lo que la forma y el peso de un estilo le piden a un diseño, dicho para la IA. Las claves son las de ui/motor/muestras.js →
+#: rasgos, que es de donde sale la muestra que la persona ve al elegir: lo que se le pide a la IA es lo que se vio.
+FORMAS_ESTILO = {
+    "curvas": "lo que puede ser redondo va redondo (una cubierta, una pantalla, una base)",
+    "rectas": "líneas rectas, con la esquina apenas suavizada",
+    "vivas": "esquinas vivas, sin redondear",
+    "chaflan": "esquinas cortadas en diagonal (chaflán), no redondas",
+    "escalon": "esquinas en escalones, siempre simétricas",
+}
+PESOS_ESTILO = {
+    "liviano": "liviano (piezas angostas y aire entre ellas, nada macizo)",
+    "medio": "medio (ni fino ni macizo)",
+    "macizo": "macizo (piezas anchas, con el peso a la vista)",
+}
+
+
+def estilo_en_palabras(ident):
+    """Las propiedades de un estilo en una frase para la IA: medidas y reglas, no adjetivos."""
+    p = ESTILOS[ident]
+    return (f"esquinas de {_corto(p['radio'][0])} a {_corto(p['radio'][1])} mm de radio; formas: {FORMAS_ESTILO[p['forma']]}; "
+            f"peso a la vista: {PESOS_ESTILO[p['peso']]}; patas o apoyos, si los lleva: {p['patas']}; canto {p['canto']}; "
+            f"el encaje {'se ve a propósito' if p['junta'] else 'no se ve'}")
+
+
+# Lo que una router corta. El PVC espumado NO se corta con láser (suelta gases): es la ventaja de la fresa.
+MATERIALES = ("mdf", "terciado", "pino", "nativa", "acrilico", "pvc", "policarbonato", "aluminio-compuesto")
+
+# Con o sin tornillos, con o sin clavos. Cada unión sabe cómo modificar las piezas que toca (ui/uniones.js).
+UNIONES = ("caja-y-espiga", "cola-de-milano", "encaje-a-presion", "ranura-y-lengueta",
+           "tarugo", "tornillo", "clavo", "cuna", "pegado")
+
+# Lo que el proyecto lleva y la CNC NO corta: perfiles de metal y palos de madera. Cada forma, con las medidas de su sección
+# en orden (el largo va aparte). Es la misma lista de ui/motor/cuerpos.js → FORMAS, y pruebas/test_app.py revisa que no se
+# separen: con ella se dibuja la barra y con ella se revisa que pase por su agujero.
+FORMAS_EXTRA = {
+    "barra-redonda": ("diametro",),
+    "tubo-redondo": ("diametro", "pared"),
+    "tubo-cuadrado": ("lado", "pared"),
+    "pletina": ("ancho", "espesor"),
+    "angulo": ("lado", "espesor"),
+    "varilla-roscada": ("diametro",),
+    "palo-redondo": ("diametro",),
+    "liston": ("ancho", "alto"),
+}
+# De qué puede ser, y en qué formas viene ese material.
+MATERIALES_EXTRA = {
+    "acero": ("barra-redonda", "tubo-redondo", "tubo-cuadrado", "pletina", "angulo", "varilla-roscada"),
+    "aluminio": ("barra-redonda", "tubo-redondo", "tubo-cuadrado", "pletina", "angulo"),
+    "bronce": ("barra-redonda", "tubo-redondo", "pletina"),
+    "madera": ("palo-redondo", "liston"),
+}
+# Cómo llega un extra a su largo: «mano» (la persona lo corta, con sierra o esmeril) o «entero» (va del largo que ya tiene).
+# No existe «cnc», y no es un olvido: una router de madera no corta fierro, y un palo redondo no se sujeta plano en la mesa.
+# Por eso un extra no puede traer operaciones: lo que no está en el formato no llega a la máquina.
+CORTES_EXTRA = ("mano", "entero")
+MAX_EXTRAS = 20
+
+# Cómo se resuelve una esquina viva por dentro. Una fresa es REDONDA: una caja dibujada cuadrada sale con las cuatro esquinas
+# redondeadas del radio de la fresa, y entonces una espiga cuadrada no entra. El alivio saca ese material de más:
+#   hueso-de-perro: un círculo del diámetro de la fresa en el vértice, mordiendo hacia la diagonal. El clásico.
+#   ratonera:       el mismo círculo pero corrido a un lado, cuando el hueso de perro se vería desde afuera.
+#   en-t:           se alarga la caja en el sentido de la espiga; no se ve y no debilita el canto.
+#   ninguno:        la esquina queda redondeada a propósito, porque ahí no entra ninguna pieza.
+# `ui/motor/fresas.js` bloquea una operación con esquinas vivas que no declare su alivio: es el error que no se ve en el dibujo
+# y aparece cuando la pieza ya está cortada y no entra.
+ALIVIOS = ("hueso-de-perro", "ratonera", "en-t", "ninguno")
+
+# Dos medidas que se le dicen a la IA y que revisa ui/motor/armable.js (A.BORDE y A.COMO_CAJA). pruebas/test_app.py revisa
+# que digan lo mismo en los dos lados.
+#: Cuánto material tiene que quedar entre un hueco y el borde de su pieza, en mm.
+BORDE_HUECO = 2.0
+#: Un hueco sin operación propia cuyo ancho difiere del grueso del material en esto o menos tiene forma de caja, en mm.
+COMO_CAJA = 1.0
+
+# Operaciones de maquinado: el tipo y, por campo, su rango (mín, máx) o la lista de valores que acepta.
+# profundidad y pasada en mm; pasada es cuánto baja la fresa en cada vuelta.
+OPERACIONES = {
+    "contorno":   {"profundidad": (0.1, 60), "pasada": (0.1, 20), "lado": ("fuera", "dentro", "encima"),
+                   "puentes": (0, 12), "rampa": (0, 60), "alivio": ALIVIOS},
+    "cajera":     {"profundidad": (0.1, 60), "pasada": (0.1, 20), "solape": (0.1, 0.9), "alivio": ALIVIOS},
+    "ranura":     {"profundidad": (0.1, 60), "pasada": (0.1, 20), "alivio": ALIVIOS},
+    "taladro":    {"profundidad": (0.1, 60)},
+    "grabado":    {"profundidad": (0.1, 5), "pasada": (0.1, 5)},
+    "avellanado": {"profundidad": (0.1, 20)},
+    "v-carve":    {"profundidad": (0.1, 20), "pasada": (0.1, 10)},
+}
+# Las operaciones que necesitan un recorrido propio, además del contorno de la pieza.
+CON_RUTA = ("cajera", "ranura")
+CON_PUNTOS = ("taladro", "avellanado")
+
+# Los adornos: la capa creativa de una pieza. Un «calado» la atraviesa; un «grabado» se dibuja en su cara de arriba, sin
+# atravesarla. NO son huecos: a un hueco le llega la espiga de otra pieza, a un adorno no le llega nada, y por eso se revisan
+# aparte (ui/motor/adornos.js: que no toquen el borde ni un encaje, que la fresa pueda hacerlos y que la pieza siga aguantando).
+# Cada motivo es una forma que el motor sabe dibujar con estos números. El valor es el rango de `n` (pétalos, puntas, rayos)
+# o None si el motivo no lo lleva. «libre» trae su propio contorno, en las coordenadas de la pieza.
+MOTIVOS = {
+    "flor": (4, 10), "estrella": (4, 10), "sol": (8, 16), "circulo": None, "corazon": None, "hoja": None, "gota": None,
+    "luna": None, "rombo": None, "hexagono": None, "libre": None,
+}
+MODOS_ADORNO = ("calado", "grabado")
+ADORNO = {"tamano": (6.0, 800.0), "giro": (-360.0, 360.0), "profundidad": (0.2, 5.0)}
+MAX_ADORNOS = 60
+
+# Comandos de contorno y cuántos números lleva cada uno. Es el subconjunto de SVG que la fresa sabe seguir.
+COMANDOS = {"M": 2, "L": 2, "C": 6, "Q": 4, "A": 7, "Z": 0}
+
+MM = (-5000.0, 5000.0)          # ninguna pieza de una router pasa de 5 metros
+MAX_PIEZAS = 200
+MAX_OPERACIONES = 40
+MAX_PUNTOS = 4000               # por contorno
+MAX_HUECOS = 60
+MAX_PASOS = 60
+MAX_PARAMETROS = 24
+MAX_ETIQUETAS = 12
+ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+# El id de una fresa es «familia-diámetro», y el diámetro puede traer decimal: 1/8" y 1/4" son 3,175 y 6,35 mm, y son los dos
+# vástagos de casi toda fresa de router. La familia tiene que EXISTIR: con un patrón suelto, «laser-100» pasaba el formato y la
+# receta llegaba nombrando una fresa que no existe. La lista es la misma de ui/motor/fresas.js → FAMILIAS, y pruebas/test_app.py
+# revisa que las dos digan lo mismo.
+FAMILIAS_FRESA = ("recta", "espiral-arriba", "espiral-abajo", "compresion", "o-flute", "ball", "v", "grabador",
+                  "broca", "avellanador")
+FRESA = re.compile("(" + "|".join(FAMILIAS_FRESA) + r")-\d+(\.\d+)?")
+NOMBRE = re.compile(r"[a-z][a-z0-9_]*")
+RAROS = re.compile(r"[<>{}\\`\x00-\x1f\x7f  ]")
+
+
+def _textos(o, maximo):
+    """{"es": "…", "en": "…"}: «es» obligatorio, claves ISO, sin caracteres raros y con tope de largo."""
+    return (isinstance(o, dict) and o and isinstance(o.get("es"), str)
+            and all(isinstance(k, str) and re.fullmatch(r"[a-z]{2}(-[A-Z]{2})?", k)
+                    and isinstance(v, str) and 0 < len(v) <= maximo and not RAROS.search(v)
+                    for k, v in o.items()))
+
+
+def _numero(x, rango):
+    """Un número de verdad dentro del rango. True y False son int en Python: no pasan."""
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return False
+    if x != x or x in (float("inf"), float("-inf")):        # NaN e infinitos
+        return False
+    return rango[0] <= x <= rango[1]
+
+
+def _punto(p):
+    return isinstance(p, list) and len(p) == 2 and all(_numero(c, MM) for c in p)
+
+
+def _contorno(c, donde, e):
+    """Lista de comandos cerrada: empieza en M, termina en Z, cada comando con sus números."""
+    if not isinstance(c, list) or not (2 <= len(c) <= MAX_PUNTOS):
+        e.append(f"{donde}: contorno")
+        return
+    for i, cm in enumerate(c):
+        if not isinstance(cm, list) or not cm or not isinstance(cm[0], str) or cm[0] not in COMANDOS:
+            e.append(f"{donde}: comando {i}")
+            return
+        if len(cm) - 1 != COMANDOS[cm[0]] or not all(_numero(n, MM) for n in cm[1:]):
+            e.append(f"{donde}: comando {i} ({cm[0]})")
+            return
+        if (i == 0) != (cm[0] == "M"):
+            e.append(f"{donde}: comando {i} ({cm[0]}): el contorno empieza con M y solo ahí")
+            return
+    if c[-1][0] != "Z":
+        e.append(f"{donde}: el contorno no cierra (le falta Z)")
+
+
+def _operacion(o, donde, e):
+    if not isinstance(o, dict):
+        e.append(f"{donde}: no es un objeto")
+        return
+    tipo = o.get("tipo")
+    if tipo not in OPERACIONES:
+        e.append(f"{donde}: tipo")
+        return
+    campos = OPERACIONES[tipo]
+    extra = {"ruta"} if tipo in CON_RUTA else {"puntos"} if tipo in CON_PUNTOS else set()
+    permitidos = {"tipo", "fresa"} | set(campos) | extra
+    for k in o:
+        if k not in permitidos:
+            e.append(f"{donde}: campo que no corresponde a «{tipo}»: {k}")
+    if not isinstance(o.get("fresa"), str) or not re.fullmatch(FRESA, o.get("fresa") or "") or len(o["fresa"]) > 60:
+        e.append(f"{donde}: fresa")
+    for campo, regla in campos.items():
+        if campo not in o:
+            continue                                    # cada operación trae lo que necesita; el host pone el resto
+        v = o[campo]
+        if isinstance(regla, tuple) and regla and isinstance(regla[0], str):
+            if v not in regla:
+                e.append(f"{donde}: {campo}")
+        elif not _numero(v, regla):
+            e.append(f"{donde}: {campo}")
+    if "profundidad" in campos and "profundidad" not in o:
+        e.append(f"{donde}: falta profundidad")
+    if tipo in CON_RUTA:
+        r = o.get("ruta")
+        if not isinstance(r, list) or not (2 <= len(r) <= MAX_PUNTOS) or not all(_punto(p) for p in r):
+            e.append(f"{donde}: ruta")
+    if tipo in CON_PUNTOS:
+        p = o.get("puntos")
+        if not isinstance(p, list) or not (1 <= len(p) <= MAX_PUNTOS) or not all(_punto(q) for q in p):
+            e.append(f"{donde}: puntos")
+
+
+def _pieza(p, donde, e, vistos):
+    if not isinstance(p, dict):
+        e.append(f"{donde}: no es un objeto")
+        return
+    for k in p:
+        if k not in {"id", "cantidad", "contorno", "huecos", "operaciones", "adornos"}:
+            e.append(f"{donde}: campo desconocido: {k}")
+    pid = p.get("id")
+    if not isinstance(pid, str) or not re.fullmatch(ID, pid) or len(pid) > 60:
+        e.append(f"{donde}: id")
+    elif pid in vistos:
+        e.append(f"{donde}: id repetido: {pid}")
+    else:
+        vistos.add(pid)
+    if not _numero(p.get("cantidad"), (1, 200)) or int(p["cantidad"]) != p["cantidad"]:
+        e.append(f"{donde}: cantidad")
+    _contorno(p.get("contorno"), donde, e)
+    h = p.get("huecos")
+    if h is not None:
+        if not isinstance(h, list) or len(h) > MAX_HUECOS:
+            e.append(f"{donde}: huecos")
+        else:
+            for i, c in enumerate(h):
+                _contorno(c, f"{donde} → hueco {i}", e)
+    ops = p.get("operaciones")
+    if not isinstance(ops, list) or not (1 <= len(ops) <= MAX_OPERACIONES):
+        e.append(f"{donde}: operaciones")
+    else:
+        for i, o in enumerate(ops):
+            _operacion(o, f"{donde} → operación {i}", e)
+    ad = p.get("adornos")
+    if ad is not None:
+        if not isinstance(ad, list) or len(ad) > MAX_ADORNOS:
+            e.append(f"{donde}: adornos")
+        else:
+            for i, a in enumerate(ad):
+                _adorno(a, f"{donde} → adorno {i}", e)
+
+
+def _adorno(a, donde, e):
+    """Un adorno: qué motivo, si atraviesa o se graba, dónde va y de qué tamaño. Sin fresa: la elige el motor."""
+    if not isinstance(a, dict):
+        e.append(f"{donde}: no es un objeto")
+        return
+    for k in a:
+        if k not in {"motivo", "modo", "x", "y", "tamano", "giro", "n", "profundidad", "contorno"}:
+            e.append(f"{donde}: campo desconocido: {k}")
+    motivo = a.get("motivo")
+    if not isinstance(motivo, str) or motivo not in MOTIVOS:
+        e.append(f"{donde}: motivo")
+        return
+    modo = a.get("modo")
+    if not isinstance(modo, str) or modo not in MODOS_ADORNO:
+        e.append(f"{donde}: modo")
+    if "profundidad" in a and (modo != "grabado" or not _numero(a["profundidad"], ADORNO["profundidad"])):
+        e.append(f"{donde}: profundidad")
+    if motivo == "libre":
+        # Su forma es su contorno, ya en el lugar: no lleva centro, tamaño ni giro.
+        for k in ("x", "y", "tamano", "giro", "n"):
+            if k in a:
+                e.append(f"{donde}: {k}")
+        _contorno(a.get("contorno"), donde, e)
+        return
+    if "contorno" in a:
+        e.append(f"{donde}: contorno")
+    if not _numero(a.get("x"), MM) or not _numero(a.get("y"), MM):
+        e.append(f"{donde}: posición")
+    if not _numero(a.get("tamano"), ADORNO["tamano"]):
+        e.append(f"{donde}: tamano")
+    if "giro" in a and not _numero(a["giro"], ADORNO["giro"]):
+        e.append(f"{donde}: giro")
+    rango = MOTIVOS[motivo]
+    if "n" in a and (rango is None or not _numero(a["n"], rango) or int(a["n"]) != a["n"]):
+        e.append(f"{donde}: n")
+
+
+def _extra(x, donde, e, vistos):
+    """Un extra: su forma, de qué es, las medidas de su sección, su largo y cómo se corta. True si se puede contar."""
+    if not isinstance(x, dict):
+        e.append(f"{donde}: no es un objeto")
+        return False
+    antes = len(e)
+    for k in x:
+        if k not in {"id", "forma", "material", "medidas", "largo", "cantidad", "corte", "nota"}:
+            e.append(f"{donde}: campo desconocido: {k}")
+    xid = x.get("id")
+    if not isinstance(xid, str) or not re.fullmatch(ID, xid) or len(xid) > 60:
+        e.append(f"{donde}: id")
+    elif xid in vistos:
+        e.append(f"{donde}: id repetido: {xid}")
+    else:
+        vistos.add(xid)
+    forma, material = x.get("forma"), x.get("material")
+    if not isinstance(forma, str) or forma not in FORMAS_EXTRA:
+        e.append(f"{donde}: forma")
+    elif not isinstance(material, str) or material not in MATERIALES_EXTRA:
+        e.append(f"{donde}: material")
+    elif forma not in MATERIALES_EXTRA[material]:
+        e.append(f"{donde}: «{forma}» no viene en {material}")
+    else:
+        m = x.get("medidas")
+        if not isinstance(m, list) or len(m) != len(FORMAS_EXTRA[forma]) or not all(_numero(v, (0.5, 300)) for v in m):
+            e.append(f"{donde}: medidas ({', '.join(FORMAS_EXTRA[forma])})")
+        elif forma in ("tubo-redondo", "tubo-cuadrado") and m[1] * 2 >= m[0]:
+            e.append(f"{donde}: la pared del tubo no deja hueco")
+        elif forma == "angulo" and m[1] >= m[0]:
+            e.append(f"{donde}: el espesor del ángulo es mayor que su lado")
+    if not _numero(x.get("largo"), (1, 5000)):
+        e.append(f"{donde}: largo")
+    ok_cantidad = _numero(x.get("cantidad"), (1, 50)) and int(x["cantidad"]) == x["cantidad"]
+    if not ok_cantidad:
+        e.append(f"{donde}: cantidad")
+    if x.get("corte") not in CORTES_EXTRA:
+        e.append(f"{donde}: corte (uno de {', '.join(CORTES_EXTRA)})")
+    if x.get("nota") is not None and not _textos(x.get("nota"), 200):
+        e.append(f"{donde}: nota")
+    return len(e) == antes
+
+
+def validar(r):
+    """Lista de problemas (vacía si la receta sirve). Nunca lanza: una receta rara es una receta mala."""
+    if not isinstance(r, dict):
+        return ["no es un objeto"]
+    e = [f"campo desconocido: {k}" for k in r if k not in CAMPOS]
+
+    if r.get("formato") not in FORMATOS_LEIDOS or isinstance(r.get("formato"), bool):
+        e.append("formato")
+    if not isinstance(r.get("id"), str) or not re.fullmatch(ID, r.get("id") or "") or len(r["id"]) > 60:
+        e.append("id")
+    # Una receta del formato 1 se valida con los valores que tenía ese formato: lo que ya está en disco no se vuelve inválido.
+    if r.get("categoria") not in (CATEGORIAS_1 if r.get("formato") == 1 else CATEGORIAS):
+        e.append("categoria")
+    if r.get("estilo") is not None and r.get("estilo") not in ESTILOS:
+        e.append("estilo")
+    if not _textos(r.get("nombre"), 80):
+        e.append("nombre")
+    if not _textos(r.get("descripcion"), 200):
+        e.append("descripcion")
+
+    m = r.get("material")
+    if not isinstance(m, dict) or set(m) - {"tipo", "grueso", "plancha"}:
+        e.append("material")
+    else:
+        if m.get("tipo") not in MATERIALES:
+            e.append("material.tipo")
+        if not _numero(m.get("grueso"), (0.5, 100)):
+            e.append("material.grueso")
+        pl = m.get("plancha")
+        if not isinstance(pl, list) or len(pl) != 2 or not all(_numero(x, (10, 5000)) for x in pl):
+            e.append("material.plancha")
+
+    if r.get("union") not in UNIONES:
+        e.append("union")
+
+    p = r.get("parametros")
+    if not isinstance(p, dict) or len(p) > MAX_PARAMETROS:
+        e.append("parametros")
+    else:
+        for k, v in p.items():
+            if not isinstance(k, str) or not re.fullmatch(NOMBRE, k) or len(k) > 40 or not _numero(v, MM):
+                e.append(f"parametros.{k if isinstance(k, str) else '?'}")
+
+    piezas = r.get("piezas")
+    ids = set()
+    if not isinstance(piezas, list) or not (1 <= len(piezas) <= MAX_PIEZAS):
+        e.append("piezas")
+    else:
+        for i, x in enumerate(piezas):
+            _pieza(x, f"piezas[{i}]", e, ids)
+
+    cuantas = {}
+    if isinstance(piezas, list):
+        for x in piezas:
+            if isinstance(x, dict) and isinstance(x.get("id"), str) and _numero(x.get("cantidad"), (1, 200)):
+                cuantas[x["id"]] = int(x["cantidad"])
+
+    # Lo que no corta la CNC. Comparte los ids con las piezas, porque el ensamble y el armado los nombran igual.
+    extras = r.get("extras")
+    if extras is not None:
+        if not isinstance(extras, list) or len(extras) > MAX_EXTRAS:
+            e.append("extras")
+        else:
+            for i, x in enumerate(extras):
+                if _extra(x, f"extras[{i}]", e, ids):
+                    cuantas[x["id"]] = int(x["cantidad"])
+
+    ens = r.get("ensamble")
+    if not isinstance(ens, list) or not (1 <= len(ens) <= MAX_PIEZAS * 4):
+        e.append("ensamble")
+    else:
+        puestas = set()
+        for i, x in enumerate(ens):
+            donde = f"ensamble[{i}]"
+            if not isinstance(x, dict) or set(x) - {"pieza", "copia", "pos", "rot", "explota"}:
+                e.append(f"{donde}: campos")
+                continue
+            if x.get("pieza") not in cuantas:
+                e.append(f"{donde}: pieza desconocida: {x.get('pieza')}")
+            elif not _numero(x.get("copia"), (0, 199)) or int(x["copia"]) != x["copia"] \
+                    or x["copia"] >= cuantas[x["pieza"]]:
+                e.append(f"{donde}: copia")
+            else:
+                clave = (x["pieza"], int(x["copia"]))
+                if clave in puestas:
+                    e.append(f"{donde}: esa copia ya estaba puesta")
+                puestas.add(clave)
+            for campo, rango in (("pos", MM), ("rot", (-360.0, 360.0)), ("explota", MM)):
+                v = x.get(campo)
+                if campo == "explota" and v is None:
+                    continue                             # sin explota, la pieza se queda en su sitio
+                if not isinstance(v, list) or len(v) != 3 or not all(_numero(c, rango) for c in v):
+                    e.append(f"{donde}: {campo}")
+        if not e and cuantas:
+            faltan = sum(cuantas.values()) - len(puestas)
+            if faltan == 1:
+                e.append("ensamble: falta una copia por poner")
+            elif faltan:
+                e.append(f"ensamble: faltan {faltan} copias por poner")
+
+    arm = r.get("armado")
+    if arm is not None:
+        if not isinstance(arm, list) or len(arm) > MAX_PASOS:
+            e.append("armado")
+        else:
+            for i, x in enumerate(arm):
+                donde = f"armado[{i}]"
+                if not isinstance(x, dict) or set(x) - {"paso", "texto", "piezas"}:
+                    e.append(f"{donde}: campos")
+                    continue
+                if not _numero(x.get("paso"), (1, MAX_PASOS)) or int(x["paso"]) != x["paso"]:
+                    e.append(f"{donde}: paso")
+                if not _textos(x.get("texto"), 300):
+                    e.append(f"{donde}: texto")
+                pz = x.get("piezas")
+                if pz is not None and (not isinstance(pz, list) or len(pz) > MAX_PIEZAS
+                                       or not all(y in cuantas for y in pz)):
+                    e.append(f"{donde}: piezas")
+
+    a = r.get("autor")
+    if a is not None and (not isinstance(a, str) or not (0 < len(a) <= 60) or RAROS.search(a)):
+        e.append("autor")
+    et = r.get("etiquetas")
+    if et is not None and (not isinstance(et, list) or len(et) > MAX_ETIQUETAS
+                           or not all(isinstance(x, str) and re.fullmatch(ID, x) and len(x) <= 40 for x in et)):
+        e.append("etiquetas")
+
+    return e
+
+
+def migrar(r):
+    """Sube una receta del formato 1 al de ahora. Devuelve una copia; una receta que ya está al día se devuelve igual.
+
+    Del 1 al 2: «categoria» pasó de ser la familia a ser el tipo de objeto. Lo que no se puede saber del JSON viejo no se
+    inventa: una «categoria: mueble» queda en «mueble», que es un tipo válido y, a propósito, el que menos peso supone.
+    """
+    if not isinstance(r, dict) or r.get("formato") == FORMATO:
+        return r
+    n = dict(r)
+    if n.get("formato") == 1:
+        n["formato"] = 2
+        if n.get("categoria") not in CATEGORIAS:
+            n["categoria"] = "decoracion"
+    return n
+
+
+def estilo_de(id):
+    """Las propiedades de un estilo, o None. Para la ficha del proyecto y para el pedido a la IA."""
+    return ESTILOS.get(id)
+
+
+def validar_receta(r):
+    """El nombre que usa app.json → catalogo.tipos.recetas.funcion."""
+    return validar(r)
+
+
+# ── Las lecciones: en qué fallan los diseños, y la regla que se le recuerda a la IA ──
+# Cada rechazo de un motor de la interfaz es de una clase, con un id fijo (ui/motor/lecciones.js: L.LECCIONES). Cuando un
+# diseño no pasa, la app anota qué lecciones fallaron; en el pedido siguiente van las que más fallan, con esta regla. Los ids
+# son los mismos en los dos lados (pruebas/test_app.py lo revisa). Cada regla es una orden que se puede cumplir mirando la
+# receta, con los mismos números que revisa el motor.
+#: La separación que la app deja entre la fresa y un encaje (ui/motor/fresas.js: F.HOLGURA_ENCAJE), en mm.
+HOLGURA_ENCAJE = 0.5
+#: El largo de un puente (ui/motor/corte.js: C.PUENTE.largo) y la fresa más ancha que entra en la máquina
+#: (ui/motor/fresas.js: F.MAQUINA.diametroMax), en mm. Un contorno más corto que cuatro veces su suma no deja dos puentes.
+PUENTE_LARGO, FRESA_MAX = 8, 6.35
+CONTORNO_MINIMO = math.ceil(4 * (PUENTE_LARGO + FRESA_MAX))
+#: Alto dividido por el lado más corto de la base: más que esto, lo que se para solo se da vuelta (ui/motor/resiste.js:
+#: R.VUELCO.bloquea). Lo que cuelga no se revisa: no se para en nada.
+VUELCO = 5
+CUELGAN = tuple(t for t, p in TIPOS.items() if p["cuelga"])
+LECCIONES = {
+    "fresa": "La fresa y la pasada de cada operación son las que eligió la app. No pongas otra.",
+    "esquina": "Un rincón interior es un ángulo recto (la app le pone el alivio) o una curva de radio mayor que el radio de la "
+               "fresa. Una entrada o muesca del contorno mide de ancho el diámetro de la fresa más "
+               f"{HOLGURA_ENCAJE:g} mm, o más.",
+    "fresa-no-entra": f"Ningún hueco, ranura ni calado es más angosto que el diámetro de la fresa más {HOLGURA_ENCAJE:g} mm.",
+    "contorno-malo": "Cada contorno, hueco y adorno libre es una sola figura cerrada de 3 puntos o más: empieza con M, "
+                     "termina con Z y no se cruza consigo misma.",
+    "pieza-grande": "Ninguna pieza mide más que la plancha ni más que lo que dice la superficie de corte. Una pieza larga se "
+                    "parte en dos que se unen.",
+    "hueco-borde": f"Cada hueco queda entero dentro de su pieza, a {BORDE_HUECO:g} mm o más del borde. Una muesca que llega al "
+                   "borde va dibujada en el contorno, no en «huecos».",
+    "huecos-se-pisan": "Dos huecos de una misma pieza no se tocan ni se montan.",
+    "corte-en-macizo": "La «ruta» de una cajera o ranura que atraviesa cae entera dentro de UN hueco dibujado en «huecos». Los "
+                       "puntos de un taladro caen dentro de la pieza.",
+    "mismo-lugar": "En «ensamble» dos copias nunca quedan en el mismo lugar: revisa «pos» y «rot» de cada una.",
+    "caja-sin-espiga": "Todo hueco con cajera o ranura propia, y todo hueco sin operación que mide de ancho el grueso del "
+                       f"material (con {COMO_CAJA:g} mm de diferencia), es una caja: tiene que recibir la espiga de otra pieza "
+                       "o un extra, puesta ahí por «ensamble». Una ventana o una manilla va de otro ancho y sin operación.",
+    "extra-no-pasa": "El agujero por donde pasa un extra (barra, tubo, listón) mide lo mismo que su sección, o un poco más.",
+    "armado": "Los pasos de «armado» van numerados 1, 2, 3… y, si algún paso nombra piezas, entre todos nombran TODAS las "
+              "piezas y todos los extras, con su id exacto.",
+    "no-aguanta": "El tablero que recibe el peso no tiene una luz larga sin apoyo: acorta la luz, ponle un faldón de canto por "
+                  "debajo o sube el grueso. Los calados no lo cortan de lado a lado.",
+    "se-vuelca": f"Lo que se para solo en el suelo o en una mesa no mide de alto más de {VUELCO} veces el lado más corto de "
+                 "lo que toca el suelo: ensancha la base o ponle patas más abiertas.",
+    "hondo": "Lo que atraviesa baja justo el grueso del material. Lo que no atraviesa (una ranura, un grabado) baja menos que "
+             "el grueso.",
+    "operacion-rara": "Cada pieza lleva UNA operación de contorno con lado «fuera». Además solo van cajera, ranura, taladro y "
+                      "avellanado. Lo grabado va como adorno, no como operación.",
+    "puentes": f"Cada contorno lleva 2 puentes o más. Una pieza con menos de {CONTORNO_MINIMO} mm de contorno en total no se "
+               "puede sujetar: hazla más grande o déjala unida a otra.",
+    "adorno": "Un adorno queda dentro de su pieza y lejos del borde, de los encajes y de otro adorno. Un calado no deja nada "
+              "suelto adentro, y si tiene puntas finas va grabado, no calado.",
+    "no-alcanza": "Con lo que hay en el taller: todas las piezas caben en esas tablas con su separación, y cada extra existe "
+                  "con esa forma, ese material, esas medidas y ese largo. Si no alcanza, el diseño se achica.",
+}
+#: Cuántas lecciones se le recuerdan a la IA en un pedido, y lo más que cuenta una. Lo mismo que ui/motor/lecciones.js.
+LECCIONES_CUANTAS = 5
+LECCIONES_TOPE = 9999
+
+
+def aprendido(texto):
+    """Lo que la app anotó («caja-sin-espiga:3,hueco-borde:1»), como {id: veces}. Lo que no es una lección conocida se bota:
+    llega desde la interfaz, así que se trata como dato de afuera."""
+    c = {}
+    if not isinstance(texto, str) or len(texto) > 700:
+        return c
+    for par in texto.split(","):
+        m = re.fullmatch(r"([a-z-]{1,24}):([0-9]{1,4})", par.strip())
+        if m and m.group(1) in LECCIONES and int(m.group(2)) >= 1:
+            c[m.group(1)] = min(LECCIONES_TOPE, int(m.group(2)))
+    return c
+
+
+def lecciones_que_van(cuentas):
+    """Las reglas propias que van en el pedido: las LECCIONES_CUANTAS que más han fallado, de la que más a la que menos."""
+    orden = list(LECCIONES)
+    return sorted((i for i in orden if cuentas.get(i, 0) >= 1), key=lambda i: (-cuentas[i], orden.index(i)))[:LECCIONES_CUANTAS]
+
+
+def lecciones_en_palabras(cuentas, de_todos=()):
+    """Las reglas que más han fallado, listas para el pedido. [] si no hay nada que decir.
+
+    Primero las propias (`cuentas`). Después las `de_todos`: las que más fallan en los diseños de la comunidad
+    (bin/aprendizaje_formato.py → mas_fallan), sin repetir y solo las que esta app conoce. De la comunidad llega CUÁL regla
+    decir, nunca su texto: el texto es siempre el de LECCIONES, con los números de los motores."""
+    ids = lecciones_que_van(cuentas or {})
+    otros = [i for i in dict.fromkeys(de_todos or ()) if i in LECCIONES and i not in ids]
+    ls = []
+    if ids:
+        ls += ["ANTES DE RESPONDER, REVISA ESTO. Son las reglas en que más han fallado los diseños anteriores (las anotó la app):",
+               *[f"  {n}. {LECCIONES[i]}" for n, i in enumerate(ids, 1)]]
+    if otros:
+        ls += [("Y estas son las reglas en que más fallan los diseños de otras personas que usan la app:" if ids else
+                "ANTES DE RESPONDER, REVISA ESTO. Son las reglas en que más fallan los diseños de otras personas que usan la app:"),
+               *[f"  {n}. {LECCIONES[i]}" for n, i in enumerate(otros, len(ids) + 1)]]
+    return ls
+
+
+def contrato():
+    """El formato en palabras, para ponerlo en el pedido a la IA.
+
+    Se arma con las MISMAS constantes que valida `validar`: si se agrega un material, una unión o una operación, lo que la IA lee
+    cambia solo. Un texto escrito a mano se separaría del validador al primer cambio, y la IA empezaría a proponer cosas que la
+    app rechaza sin saber por qué.
+    """
+    ops = []
+    for tipo, campos in OPERACIONES.items():
+        partes = []
+        for campo, regla in campos.items():
+            if isinstance(regla, tuple) and regla and isinstance(regla[0], str):
+                partes.append(f"{campo}: uno de {', '.join(regla)}")
+            else:
+                partes.append(f"{campo}: de {_corto(regla[0])} a {_corto(regla[1])}")
+        if tipo in CON_RUTA:
+            partes.append("ruta: lista de puntos [x, y] (obligatoria)")
+        if tipo in CON_PUNTOS:
+            partes.append("puntos: lista de puntos [x, y] (obligatoria)")
+        ops.append(f"  - {tipo}: " + "; ".join(partes))
+    comandos = ", ".join(f"{k} ({v} números)" for k, v in COMANDOS.items())
+    return f"""Una receta es un objeto JSON con estos campos y nada más: {', '.join(sorted(CAMPOS))}.
+
+  formato: {FORMATO} (siempre este número).
+  id: minúsculas, números y guiones, hasta 60 caracteres. Ejemplo: "repisa-flotante".
+  categoria: el tipo de objeto, una de {', '.join(CATEGORIAS)}. No es solo para buscarlo: de aquí
+             sale cuánto peso tiene que aguantar, así que un asiento va como uno de {', '.join(SECCIONES['asientos'])}.
+  estilo: opcional, uno de {', '.join(sorted(ESTILOS))}. Si lo eliges, respeta sus propiedades:
+{_estilos_en_palabras()}
+  nombre: {{"es": "…", "en": "…"}}, hasta 80 caracteres. «es» es obligatorio.
+  descripcion: {{"es": "…", "en": "…"}}, hasta 200 caracteres.
+  material: {{"tipo": uno de {', '.join(MATERIALES)}, "grueso": de 0,5 a 100 mm,
+              "plancha": [ancho, largo] en mm, de 10 a 5000}}.
+  union: una de {', '.join(UNIONES)}.
+  parametros: las medidas que la persona puede mover, en milímetros. Nombres en minúsculas sin tildes
+              (ancho, alto, fondo, largo…), hasta {MAX_PARAMETROS}.
+  piezas: de 1 a {MAX_PIEZAS}. Cada una:
+    id (minúsculas y guiones), cantidad (1 a 200, cuántas se cortan iguales),
+    contorno: lista de comandos tipo SVG, en milímetros, vista desde arriba. Empieza con M y solo ahí,
+              termina con ["Z"]. Comandos: {comandos}.
+    huecos: lista de contornos cerrados que se vacían dentro de la pieza (hasta {MAX_HUECOS}). Opcional.
+    operaciones: de 1 a {MAX_OPERACIONES}, cada una con "tipo", "fresa" (un id como recta-6, recta-3,
+                 broca-4, v-60) y sus campos:
+{chr(10).join(ops)}
+    adornos: opcional, hasta {MAX_ADORNOS}. La capa creativa: formas que se calan o se graban en la pieza y que NO son
+             parte de un encaje. Solo si la persona pide un adorno. Cada uno:
+             {{"motivo": uno de {', '.join(m for m in MOTIVOS if m != 'libre')}, "modo": "calado" (atraviesa la pieza) o
+               "grabado" (se dibuja en la cara de arriba), "x" e "y": el centro, en las coordenadas del contorno de la pieza,
+               "tamano": el diámetro del círculo donde cabe, de {_corto(ADORNO['tamano'][0])} a {_corto(ADORNO['tamano'][1])} mm,
+               "giro": grados (opcional), "n": cuántos pétalos, puntas o rayos (opcional; {_motivos_con_n()})}}.
+             Para una forma que no está en la lista: {{"motivo": "libre", "modo": …, "contorno": comandos como los de un hueco}}.
+             Un adorno no lleva «fresa» ni operaciones: las pone la app.
+  ensamble: dónde va cada copia de cada pieza, una entrada por copia (si cantidad es 2, van copia 0 y 1).
+            {{"pieza": id, "copia": 0, "pos": [x, y, z] en mm, "rot": [x, y, z] en grados,
+              "explota": [x, y, z] en mm: hacia dónde se separa en la vista explosionada}}.
+  armado: los pasos, en palabras de persona. {{"paso": 1, "texto": {{"es": "…"}}, "piezas": [ids]}}. Hasta {MAX_PASOS}.
+  extras: opcional. Lo que el proyecto lleva y la CNC NO corta: una barra, un tubo, un listón. Hasta {MAX_EXTRAS}. Cada uno:
+    id (minúsculas y guiones, distinto de los ids de las piezas),
+    forma y medidas de su sección en mm, en este orden:
+{_formas_en_palabras()}
+    material: {'; '.join(f"{m} (viene en {', '.join(fs)})" for m, fs in MATERIALES_EXTRA.items())}.
+    largo en mm, cantidad (1 a 50), y corte: "mano" (la persona lo corta a ese largo con sierra o esmeril)
+    o "entero" (va del largo que ya tiene, sin cortarlo).
+    Se pone en «ensamble» igual que una pieza, con su id y una entrada por copia. Su sección queda centrada en «pos» y su largo
+    crece hacia +z: para acostarlo a lo largo de x, "rot": [0, 90, 0]; a lo largo de y, "rot": [-90, 0, 0].
+    Un extra NUNCA lleva operaciones: la máquina no lo toca.
+  autor, etiquetas: opcionales.
+
+Reglas que la app revisa y que hacen que una receta se rechace entera:
+  · Todo en milímetros reales. Ninguna medida pasa de 5000 mm.
+  · Cada contorno cierra con ["Z"] y encierra área: nada de líneas sueltas.
+  · Cada hueco cae DENTRO del contorno de su pieza, a {_corto(BORDE_HUECO)} mm o más del borde, y no se pisa con otro hueco.
+    Una muesca que llega al borde no es un hueco: va dibujada en el contorno.
+  · Un adorno cae DENTRO de su pieza, a 6 mm o más del borde, de los huecos, de los encajes y de otro adorno, y es
+    una sola forma cerrada: nada adentro de un calado (se cae). Un calado tiene que dejar entrar la fresa: en formas
+    chicas o con puntas finas, se rechaza.
+  · Ninguna pieza es más grande que la plancha.
+  · Cada copia declarada en «cantidad» aparece en «ensamble», ni una de más ni una de menos.
+  · Las piezas tienen que encajar de verdad: cada caja o ranura recibe la espiga o lengüeta de otra pieza,
+    con la rotación y la posición del ensamble puestas. Una caja que no recibe nada es un error.
+  · Una caja es un hueco con su propia operación de cajera o ranura: la «ruta» de la operación cae adentro del hueco.
+    Una abertura que no es un encaje (el ojo de un aro, una ventana, una manilla) es un hueco SIN operación propia:
+    no espera ninguna espiga y la app la corta sola, con la fresa del contorno. Ojo: un hueco sin operación que mide de
+    ancho lo mismo que el grueso del material (con {_corto(COMO_CAJA)} mm de diferencia o menos) se revisa igual como caja.
+  · Cada pieza lleva UNA operación de contorno con lado «fuera»: es la que la recorta. No hace falta otro contorno para
+    las aberturas. Solo si quieres otra fresa para ellas, agrega un contorno con lado «dentro». No uses «encima».
+  · El grueso de la ranura o la caja es el grueso del material, para que la otra pieza entre.
+  · Las esquinas internas de un encaje necesitan alivio (hueso de perro): una fresa redonda no hace una
+    esquina en ángulo recto.
+  · Si un extra cruza una pieza, esa pieza lleva un hueco con la forma de su sección, de su misma medida o hasta 0,3 mm más
+    grande, y el extra pasa de verdad por ahí. Un hueco más chico que el extra se rechaza.
+  · Si el armado nombra piezas en sus pasos, las nombra todas, extras incluidos.
+  · Lo que se para solo en el suelo o en una mesa no mide de alto más de {VUELCO} veces el lado más corto de lo que toca
+    el suelo: se da vuelta. No vale para lo que cuelga de la pared o del techo ({', '.join(CUELGAN)}).
+  · Una receta es SOLO datos: nunca código, rutas de archivo, órdenes ni código G."""
+
+
+def _motivos_con_n():
+    """Qué motivos llevan `n` y entre cuánto y cuánto. Sale de MOTIVOS."""
+    return ", ".join(f"{m} de {r[0]} a {r[1]}" for m, r in MOTIVOS.items() if r)
+
+
+def _formas_en_palabras():
+    """Las formas de los extras y sus medidas, para el pedido a la IA. Sale de FORMAS_EXTRA."""
+    return chr(10).join(f"      - {f}: [{', '.join(ms)}]" for f, ms in FORMAS_EXTRA.items())
+
+
+def _estilos_en_palabras():
+    """Los estilos y sus propiedades, para el pedido a la IA. Sale de ESTILOS, así que no se separa de lo que valida."""
+    ls = []
+    for id, p in sorted(ESTILOS.items()):
+        ls.append(f"    - {id}: {estilo_en_palabras(id)}; en {', '.join(p['materiales'])}. {p['dice']['es']}")
+    return chr(10).join(ls)
+
+
+def _corto(x):
+    """Un número como se lee: 0,1 en vez de 0.1; 60 en vez de 60.0."""
+    return (f"{x:g}").replace(".", ",")

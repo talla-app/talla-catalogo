@@ -1,0 +1,15 @@
+{
+ "aprendizaje": [
+  {
+   "aportes": 0,
+   "formato": 1,
+   "id": "reglas",
+   "reglas": {},
+   "ruta": "aprendizaje/reglas.json",
+   "sha256": "50b6050b9c212ff387179daaf9345b9c1ccfd1aa83481894384a9ff14c0e43b8",
+   "tamano": 79,
+   "tipos": {}
+  }
+ ],
+ "formato": 1
+}

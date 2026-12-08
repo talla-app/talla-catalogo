@@ -1,0 +1,46 @@
+# Suma al aprendizaje de la comunidad cada formulario «Aprendizaje» que llega (lo abre Talla desde Ajustes y lo envía la persona).
+# - El texto del formulario es de afuera: pasa por una variable de entorno y lo lee Python como datos. Nunca va dentro de `run:`.
+# - Se lee una sola línea, con la forma «tipo.regla:veces,…». Entra solo lo que nombra una regla y un tipo que Talla conoce, y
+#   cada par suma a lo más 3. Del resto del texto no se guarda nada.
+# - El código que corre es el de la rama principal, nunca el de quien abre el aviso.
+# - Si suma, guarda aprendizaje/reglas.json y aprendizaje/index.json en un commit que nombra el aviso, comenta y lo cierra.
+#   Si el aviso no trae un aporte, lo cierra y lo dice. Si algo falla, el aviso queda abierto para quien mantiene.
+# Actions fijadas por SHA con su versión en un comentario, permisos mínimos y sin credenciales guardadas en el checkout.
+name: Aprendizaje
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: read
+jobs:
+  sumar:
+    if: contains(github.event.issue.labels.*.name, 'aprendizaje')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Sumar y guardar
+        id: guardar
+        env:
+          CUERPO: ${{ github.event.issue.body }}
+          NUMERO: ${{ github.event.issue.number }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          ORIGEN="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" bash herramientas/guardar_aporte.sh
+      - name: Responder y cerrar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMERO: ${{ github.event.issue.number }}
+          SUMO: ${{ steps.guardar.outputs.sumo }}
+        run: |
+          if [ "$SUMO" = "si" ]; then
+            gh issue close "$NUMERO" --comment "Sumado al aprendizaje de la comunidad. Gracias. / Added to the community's learning. Thank you."
+          else
+            gh issue close "$NUMERO" --reason "not planned" --comment "Este aviso no trae cuentas que Talla conozca, así que no se sumó nada. Si lo abriste desde Talla, revisa que tengas la última versión. / This issue has no counts Talla knows, so nothing was added. If you opened it from Talla, check that you have the latest version."
+          fi
