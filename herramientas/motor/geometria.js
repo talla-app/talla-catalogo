@@ -295,39 +295,6 @@
     return hueco.every((q) => G.dentro(q, contorno)) && G.separacion(hueco, contorno) > G.JUNTA;
   };
 
-  // Oreja a oreja (ear clipping) sobre un polígono simple antihorario, cóncavo incluido.
-  function orejas(p, idx) {
-    const tri = [];
-    const dentroTri = (q, a, b, c) => cruz(a, b, q) > EPS && cruz(b, c, q) > EPS && cruz(c, a, q) > EPS;
-    let guardia = 0;
-    while (idx.length > 3 && guardia++ < 60000) {
-      let corto = false;
-      for (let i = 0; i < idx.length; i++) {
-        const ia = idx[(i - 1 + idx.length) % idx.length], ib = idx[i], ic = idx[(i + 1) % idx.length];
-        const a = p[ia], b = p[ib], c = p[ic];
-        if (cruz(a, b, c) <= EPS) continue;
-        let oreja = true;
-        for (const j of idx) {
-          if (j === ia || j === ib || j === ic) continue;
-          const q = p[j];
-          if ((q[0] === a[0] && q[1] === a[1]) || (q[0] === c[0] && q[1] === c[1])) continue;
-          if (dentroTri(q, a, b, c)) {
-            oreja = false;
-            break;
-          }
-        }
-        if (!oreja) continue;
-        tri.push(ia, ib, ic);
-        idx.splice(i, 1);
-        corto = true;
-        break;
-      }
-      if (!corto) break;
-    }
-    if (idx.length === 3) tri.push(idx[0], idx[1], idx[2]);
-    return tri;
-  }
-
   /**
    * La x donde la arista a→b cruza la altura y. Siempre se calcula desde la punta de más abajo: así el mismo cruce da el
    * mismo número lo pida quien lo pida. La cara y la pared de una pieza comparten ese vértice, y tiene que ser idéntico.
@@ -346,6 +313,20 @@
     return ys.filter((y, i) => i === 0 || y - ys[i - 1] > 1e-9);
   }
   const unicos = (xs) => xs.sort((a, b) => a - b).filter((x, i) => i === 0 || x - xs[i - 1] > 1e-9);
+  /**
+   * Los mismos aros, con las alturas casi iguales puestas en una sola. Dos puntos de un círculo que deberían estar a la misma
+   * altura salen de la cuenta con una diferencia de 1e-15, y las franjas ya los tratan como una sola altura (`alturas`). Si la
+   * pared usa la altura de cada punto y la cara usa la de la franja, el mismo vértice queda escrito con dos números: la malla
+   * se ve bien y no cierra. Con esto la cara y la pared parten de los mismos números, bit a bit.
+   */
+  G.alinear = function (aros) {
+    const ys = alturas(aros);
+    return aros.map((aro) => aro.map((q) => {
+      let k = 0;
+      while (k + 1 < ys.length && ys[k + 1] <= q[1] + 1e-9) k++;
+      return ys[k] !== q[1] && Math.abs(ys[k] - q[1]) <= 1e-9 ? [q[0], ys[k]] : q;
+    }));
+  };
 
   /**
    * Una cara con huecos, cortada en franjas horizontales. Entre dos alturas seguidas no hay ningún vértice, así que el material
@@ -412,16 +393,19 @@
   }
 
   /**
-   * Triangula una cara. Sin huecos, por orejas, con los mismos puntos del contorno. Con huecos, por franjas (ver arriba): ahí
-   * la respuesta trae también `ys`, las alturas de las franjas, para que la pared se parta en los mismos puntos (G.partir).
-   * @returns {{puntos: Array, triangulos: Array<number>, ys?: Array<number>}}
+   * Triangula una cara, con huecos o sin ellos, por franjas (ver arriba). La respuesta trae `ys`, las alturas de las franjas,
+   * para que la pared se parta en los mismos puntos (G.partir).
+   *
+   * (Antes una cara sin huecos se cortaba por orejas. Cuando el contorno tiene puntos en una misma recta, como los dedos de
+   * una caja, el lado de un triángulo pasaba por encima de otro vértice sin detenerse en él. El área daba bien y en pantalla
+   * no se notaba, pero la malla no cerraba: 4 de los 17 cuerpos de los ejemplos. Un sólido que no cierra no se puede imprimir.)
+   * @returns {{puntos: Array, triangulos: Array<number>, ys: Array<number>}}
    */
   G.triangular = function (contorno, huecos) {
     const p = G.orientar(contorno, true).slice();
     // Un hueco que toca el borde o se sale no es un hueco: se deja fuera antes que romper la cara.
     // (`armable.js` rechaza esa receta y dice por qué; esto es para que, igual, lo que se dibuje no mienta de otra forma.)
     const hs = (huecos || []).filter((h) => G.huecoDentro(h, p));
-    if (!hs.length) return { puntos: p, triangulos: orejas(p, p.map((_, i) => i)) };
     return franjas([p, ...hs]);
   };
   /** La arista a→b partida en las alturas `ys` que la cruzan: [a, …, b]. Son los mismos puntos que usa la cara. */
@@ -443,10 +427,11 @@
   G.extruir = function (pieza) {
     const grueso = pieza.grueso > 0 ? pieza.grueso : 1;
     const cuerda = pieza.cuerda || G.CUERDA;
-    const fuera = G.leerContorno(pieza.contorno, { cuerda });
-    if (fuera.length < 3) return new Float32Array(0);
+    const borde = G.leerContorno(pieza.contorno, { cuerda });
+    if (borde.length < 3) return new Float32Array(0);
     // Un hueco que toca el borde no se dibuja (ver G.huecoDentro): ni su pared ni su vacío.
-    const huecos = (pieza.huecos || []).map((h) => G.leerContorno(h, { cuerda })).filter((h) => G.huecoDentro(h, fuera));
+    const [fuera, ...huecos] = G.alinear([borde,
+      ...(pieza.huecos || []).map((h) => G.leerContorno(h, { cuerda })).filter((h) => G.huecoDentro(h, borde))]);
 
     const v = [];
     const pon = (x, y, z, nx, ny, nz, cara) => v.push(x, y, z, nx, ny, nz, cara);
