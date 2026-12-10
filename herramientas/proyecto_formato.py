@@ -16,11 +16,14 @@ FORMATO = receta_formato.FORMATO
 CATEGORIAS = receta_formato.CATEGORIAS
 CAMPOS = receta_formato.CAMPOS
 #: Lo que lleva la entrada del índice (el repo del catálogo arma su índice con esta lista: herramientas/conocidos.json).
-RESUMEN = ("formato", "id", "categoria", "estilo", "nombre", "descripcion", "material", "materiales", "union", "autor")
+RESUMEN = ("formato", "id", "categoria", "estilo", "nombre", "descripcion", "material", "materiales", "union", "autor",
+           "replica")
 #: Lo que dice receta_formato.validar de un material que no usa ninguna pieza.
 SIN_PIEZAS = "ninguna pieza va en este material"
-#: Una réplica (el campo «replica» de la receta) copia el diseño de otra persona o de una marca: no entra al catálogo.
-REPLICA = "Es una réplica de un diseño de otra persona o marca: no se publica como tuyo."
+#: Una réplica (el campo «replica» de la receta, que pone Talla) copia algo que existe: se publica con este aviso, en la
+#: ficha de la app, en su galería y en la página del catálogo. «{de}» es lo que la persona escribió que copia. La misma
+#: frase está en ui/app.js (BASADO_EN).
+BASADO_EN = "Basado en «{de}». No es el original."
 #: Un nombre de usuario de GitHub: letras, números y guiones, hasta 39.
 AUTOR = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?"
 
@@ -34,8 +37,6 @@ def validar(obj):
         p.append("formato")
     if not isinstance(obj.get("autor"), str) or not re.fullmatch(AUTOR, obj["autor"]):
         p.append("autor")
-    if "replica" in obj:
-        p.append(REPLICA)
     problemas = receta_formato.validar(obj)
     if set(obj) <= set(RESUMEN):
         # El resumen no trae piezas ni ensamble: de la receta se le exigen solo sus propios campos. Sin piezas, ningún
@@ -43,6 +44,13 @@ def validar(obj):
         problemas = [x for x in problemas if re.split(r"[.\[: ]", x, maxsplit=1)[0] in RESUMEN
                      and not x.endswith(SIN_PIEZAS)]
     return p + [x for x in problemas if x not in p]
+
+
+def basado_en(obj):
+    """El aviso de una réplica, con lo que copia; None si no es una réplica. `obj`: un proyecto o su resumen, ya validado."""
+    rp = obj.get("replica") if isinstance(obj, dict) else None
+    de = rp.get("de") if isinstance(rp, dict) else None
+    return BASADO_EN.replace("{de}", de) if isinstance(de, str) and de else None
 
 
 def resumen(receta):

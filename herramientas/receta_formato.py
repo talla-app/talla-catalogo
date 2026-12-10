@@ -68,7 +68,7 @@ SECCIONES = {
     "guardar": ("repisa", "estante", "mueble", "caja", "organizador"),
     "luz": ("lampara", "lampara-pie", "lampara-techo", "aplique"),
     "adorno": ("espejo", "reloj", "letrero", "decoracion", "trofeo"),
-    "juegos": ("bartop", "control-arcade", "base-de-baile", "taca-taca", "tablero-de-juego"),
+    "juegos": ("bartop", "arcade", "control-arcade", "base-de-baile", "taca-taca", "taca-taca-grande", "tablero-de-juego"),
     "repuestos": ("repuesto",),
     "otros": ("maceta", "juguete", "utensilio", "soporte", "pieza"),
 }
@@ -119,9 +119,13 @@ TIPOS = {
     "trofeo": _tipo({"alto": (150, 350)}, ("acrilico", "mdf", "terciado"), (3, 15)),
     # Los juegos. Sus medidas son criterio de taller, como las demás: no salieron de un plano ni de una norma.
     "bartop": _tipo({"alto": (550, 700), "ancho": (450, 560), "fondo": (400, 550)}, ("mdf", "terciado"), (12, 18)),
+    # El arcade de pie y el taca taca grande llevan piezas más largas que la superficie de corte: las parte la app (EMPALMAN).
+    "arcade": _tipo({"alto": (1500, 1750), "ancho": (500, 650), "fondo": (450, 580)}, ("mdf", "terciado"), (15, 18)),
     "control-arcade": _tipo({"ancho": (300, 450), "fondo": (200, 280), "alto": (60, 120)}, ("mdf", "terciado", "acrilico"), (6, 12)),
     "base-de-baile": _tipo({"ancho": (800, 900), "fondo": (800, 900), "alto": (25, 60)}, ("terciado", "pino"), (15, 18)),
     "taca-taca": _tipo({"ancho": (600, 850), "fondo": (350, 450), "alto": (100, 180)}, ("mdf", "terciado", "pino"), (9, 18)),
+    "taca-taca-grande": _tipo({"ancho": (1200, 1450), "fondo": (650, 780), "alto": (850, 900)}, ("mdf", "terciado", "pino"),
+                              (15, 18)),
     "tablero-de-juego": _tipo({"ancho": (250, 500)}, ("mdf", "terciado", "acrilico"), (3, 12)),
     # Un repuesto: una pieza plana o en capas. Su medida la manda la pieza con que tiene que calzar, no una costumbre.
     "repuesto": _tipo({"ancho": (20, 400)}, ("acrilico", "pvc", "policarbonato", "terciado", "mdf"), (3, 18)),
@@ -148,6 +152,22 @@ MEDIDAS_TIPO = {
 SALTO = {"kg": 300, "material": "terciado", "grueso": 18, "ancho": 280, "luz": 150}
 _CABE = ("Cada pieza cabe entera en la superficie de corte de la máquina: lo que saldría más grande se hace en piezas que "
          "se unen.")
+#: Las piezas largas. En qué tipos de objeto la app parte en dos una pieza que no cabe en la superficie de corte, cuántas a
+#: lo más, y los números que el pedido repite del motor (ui/motor/empalmes.js: Em.TIPOS, Em.MAX, Em.TAPA, Em.LEJOS, Em.GRUESO).
+#: La IA dibuja la pieza entera: las dos partes y la cubrejunta las pone la app. pruebas/test_app.py revisa que no se separen.
+EMPALMAN = ("arcade", "taca-taca-grande")
+MAX_EMPALMES = 10
+EMPALME = {"tapa": 100, "lejos": 10, "grueso": (12, 30)}
+#: Lo que queda libre alrededor de la mitad de una pieza larga, en mm: la cubrejunta y el aire de la junta a cada lado.
+FRANJA_EMPALME = 2 * EMPALME["tapa"] + 2 * EMPALME["lejos"]
+_LARGA = (
+    "Una pieza de este tipo de objeto puede ser más larga que la superficie de corte de la máquina. Dibújala entera, de "
+    "una sola pieza: la app la parte en dos cerca de su mitad y le pone una cubrejunta, una tabla pegada y atornillada "
+    "sobre la junta. No dibujes tú las dos partes ni la cubrejunta.",
+    f"En los {FRANJA_EMPALME} mm alrededor de la mitad de una pieza larga, sus dos lados largos van rectos y no hay huecos, "
+    "cajas, calados, adornos ni componentes: por ahí pasa la junta.",
+    f"Una pieza larga va en material de {EMPALME['grueso'][0]} a {EMPALME['grueso'][1]} mm. Ese empalme no está probado: no "
+    "le pongas peso encima de la junta.")
 _ELECTRICA = ("La parte eléctrica y la electrónica no son de este diseño: no las dibujes ni las expliques en el armado. El "
               "diseño deja el lugar y las aberturas.")
 # Los repuestos: una pieza plana o en capas que reemplaza o acompaña a otra (un soporte, una tapa, un espaciador).
@@ -233,6 +253,28 @@ DICE_TIPO = {
         "fichas, son piezas planas y chicas.",
         _CABE),
 }
+DICE_TIPO["arcade"] = (
+    "Es un arcade de pie: dos costados altos con el perfil del mueble y, entre ellos, la base, el techo, el panel de "
+    "control, el marco de la pantalla, la marquesina y el fondo. Atrás lleva una tapa que se saca con tornillos, para "
+    "llegar a los cables, y ranuras o una abertura para que salga el calor.",
+    *DICE_TIPO["bartop"][1:3], _BOTONES, _ELECTRICA,
+    "Los costados son las piezas largas. El fondo, la tapa de atrás y lo demás caben enteros en la superficie de corte: si "
+    "el fondo es más alto que eso, va en dos o tres tableros.",
+    *_LARGA,
+    "La cubrejunta de cada costado va por la cara de adentro, a media altura. Si puedes, no apoyes ahí el panel de control "
+    "ni una repisa: si adentro no hay lugar, la cubrejunta va por fuera y se ve.")
+DICE_TIPO["taca-taca-grande"] = (
+    "Es un taca taca de pie, para jugar parado: una cancha con cuatro paredes, un arco en cada punta, agujeros en las "
+    "paredes largas por donde pasan las barras, y cuatro patas.",
+    *DICE_TIPO["taca-taca"][1:3],
+    "La cancha no la corta la CNC: es más grande que la superficie de corte y no puede llevar juntas, porque la pelota "
+    "rueda sobre ella. Va en «extras», con forma «tablero» y de madera: un tablero que se compra cortado a medida. Acostada: "
+    '"rot": [-90, 0, 0], con su ancho a lo largo de x, su largo a lo largo de y y su espesor hacia arriba. Toca las paredes '
+    "sin meterse en ellas, y se apoya en piezas que van por debajo.",
+    "Las paredes largas son las piezas largas. Los arcos, las patas y lo demás caben enteros en la superficie de corte.",
+    *_LARGA,
+    "La cubrejunta de cada pared larga va por fuera: por dentro está la cancha. Las piezas que sostienen la cancha se "
+    "atornillan a las dos partes de cada pared, para que la junta no trabaje sola.")
 
 
 def tipo_en_palabras(tipo):
@@ -261,9 +303,10 @@ def tipo_en_palabras(tipo):
 CATEGORIAS_1 = ("mueble", "letrero", "trofeo", "caja", "juguete", "utensilio", "pieza", "decoracion")
 
 CAMPOS = {"formato", "id", "categoria", "estilo", "nombre", "descripcion", "material", "materiales", "union", "parametros",
-          "piezas", "ensamble", "armado", "extras", "autor", "etiquetas", "para", "ajuste", "replica", "adaptaciones"}
+          "piezas", "ensamble", "armado", "extras", "autor", "etiquetas", "para", "ajuste", "replica", "adaptaciones",
+          "empalmes"}
 # Una réplica de algo que existe (bin/receta_investiga.py): qué copia («de») y las medidas del original que la persona revisó,
-# en mm. La pone la app, nunca la IA. Una réplica no se publica en la comunidad (bin/publicar.py, bin/proyecto_formato.py).
+# en mm. La pone la app, nunca la IA. Una réplica se publica con el aviso «Basado en…» (bin/proyecto_formato.py).
 REPLICA_DE = 80
 REPLICA_MEDIDAS = ("alto", "ancho", "fondo", "largo", "diametro", "asiento", "cubierta")
 REPLICA_RANGO = (10, 3000)
@@ -440,13 +483,18 @@ FORMAS_EXTRA = {
     "varilla-roscada": ("diametro",),
     "palo-redondo": ("diametro",),
     "liston": ("ancho", "alto"),
+    "tablero": ("ancho", "espesor"),
 }
+#: Entre cuánto y cuánto mide la sección de un extra, en mm. Un tablero es lo que se compra cortado a medida porque no cabe
+#: en la máquina y no puede llevar juntas (la cancha de un taca taca grande): su ancho y su espesor tienen su propio rango.
+MEDIDAS_EXTRA = (0.5, 300)
+MEDIDAS_TABLERO = ((50, 1500), (2, 40))
 # De qué puede ser, y en qué formas viene ese material.
 MATERIALES_EXTRA = {
     "acero": ("barra-redonda", "tubo-redondo", "tubo-cuadrado", "pletina", "angulo", "varilla-roscada"),
     "aluminio": ("barra-redonda", "tubo-redondo", "tubo-cuadrado", "pletina", "angulo"),
     "bronce": ("barra-redonda", "tubo-redondo", "pletina"),
-    "madera": ("palo-redondo", "liston"),
+    "madera": ("palo-redondo", "liston", "tablero"),
 }
 # Cómo llega un extra a su largo: «mano» (la persona lo corta, con sierra o esmeril) o «entero» (va del largo que ya tiene).
 # No existe «cnc», y no es un olvido: una router de madera no corta fierro, y un palo redondo no se sujeta plano en la mesa.
@@ -715,6 +763,41 @@ def _adorno(a, donde, e):
         e.append(f"{donde}: n")
 
 
+def medidas_extra(forma, m):
+    """¿Las medidas de la sección de un extra de esa forma están completas y en su rango?"""
+    if forma not in FORMAS_EXTRA or not isinstance(m, list) or len(m) != len(FORMAS_EXTRA[forma]):
+        return False
+    rangos = MEDIDAS_TABLERO if forma == "tablero" else (MEDIDAS_EXTRA,) * len(m)
+    return all(_numero(v, r) for v, r in zip(m, rangos))
+
+
+def _empalmes(em, categoria, piezas):
+    """Las piezas largas que la app partió en dos: cada una con sus dos partes y su cubrejunta, que son piezas de la receta.
+    Aquí se revisa que el dato esté bien escrito. Que las partes calcen y que la cubrejunta tape la junta lo mide
+    ui/motor/empalmes.js (Em.revisar), como todo lo que es geometría."""
+    if not isinstance(em, list) or not 1 <= len(em) <= MAX_EMPALMES:
+        return ["empalmes"]
+    if categoria not in EMPALMAN:
+        return [f"empalmes: solo en {', '.join(EMPALMAN)}"]
+    e, usadas = [], set()
+    for i, x in enumerate(em):
+        donde = f"empalmes[{i}]"
+        if not isinstance(x, dict) or set(x) != {"pieza", "partes", "cubrejunta", "eje", "en", "cara"}:
+            e.append(f"{donde}: campos")
+            continue
+        suyas = [*x["partes"], x["cubrejunta"]] if isinstance(x["partes"], list) else []
+        if len(suyas) != 3 or not all(isinstance(y, str) and y in piezas for y in suyas) or len(set(suyas)) != 3 \
+                or usadas & set(suyas):
+            e.append(f"{donde}: partes y cubrejunta (tres piezas distintas de la receta, de un solo empalme)")
+        else:
+            usadas |= set(suyas)
+        if not isinstance(x["pieza"], str) or not re.fullmatch(ID, x["pieza"]) or len(x["pieza"]) > 60 or x["pieza"] in piezas:
+            e.append(f"{donde}: pieza (el id de la pieza entera, que ya no va en «piezas»)")
+        if x["eje"] not in ("x", "y") or not _numero(x["en"], MM) or x["cara"] not in ("dentro", "fuera"):
+            e.append(f"{donde}: eje, en o cara")
+    return e
+
+
 def _extra(x, donde, e, vistos):
     """Un extra: su forma, de qué es, las medidas de su sección, su largo y cómo se corta. True si se puede contar."""
     if not isinstance(x, dict):
@@ -740,7 +823,7 @@ def _extra(x, donde, e, vistos):
         e.append(f"{donde}: «{forma}» no viene en {material}")
     else:
         m = x.get("medidas")
-        if not isinstance(m, list) or len(m) != len(FORMAS_EXTRA[forma]) or not all(_numero(v, (0.5, 300)) for v in m):
+        if not medidas_extra(forma, m):
             e.append(f"{donde}: medidas ({', '.join(FORMAS_EXTRA[forma])})")
         elif forma in ("tubo-redondo", "tubo-cuadrado") and m[1] * 2 >= m[0]:
             e.append(f"{donde}: la pared del tubo no deja hueco")
@@ -906,6 +989,10 @@ def validar(r):
     if a is not None and (not isinstance(a, str) or not (0 < len(a) <= 60) or RAROS.search(a)):
         e.append("autor")
     # Un repuesto: para qué es (texto de la persona, con lista blanca y tope por dato) y cómo calza.
+    em = r.get("empalmes")
+    if em is not None:
+        e.extend(_empalmes(em, r.get("categoria"), {p.get("id") for p in r.get("piezas") or [] if isinstance(p, dict)
+                                                    and isinstance(p.get("id"), str)}))
     pa = r.get("para")
     if pa is not None and not (isinstance(pa, dict) and pa and all(
             k in PARA and isinstance(v, str) and 0 < len(v) <= PARA[k] and not RAROS.search(v) for k, v in pa.items())):
@@ -1055,6 +1142,12 @@ LECCIONES = {
               "suelto adentro, y si tiene puntas finas va grabado, no calado.",
     "no-alcanza": "Con lo que hay en el taller: todas las piezas caben en esas tablas con su separación, y cada extra existe "
                   "con esa forma, ese material, esas medidas y ese largo. Si no alcanza, el diseño se achica.",
+    "no-se-parte": f"Solo en {' y '.join(EMPALMAN)}: una pieza más larga que la superficie de corte va dibujada entera, y la app "
+                   f"la parte en dos cerca de su mitad. En los {FRANJA_EMPALME} mm alrededor de su mitad, sus dos lados largos "
+                   "van rectos y no hay huecos, cajas, calados, adornos ni componentes. Va en material de "
+                   f"{EMPALME['grueso'][0]} a {EMPALME['grueso'][1]} mm.",
+    "empalme": "Las dos partes de una pieza partida y su cubrejunta las pone la app, y las anota en «empalmes». No las muevas, "
+               "no cambies el canto recto donde se juntan y no cambies «empalmes».",
 }
 #: Cuántas lecciones se le recuerdan a la IA en un pedido, y lo más que cuenta una. Lo mismo que ui/motor/lecciones.js.
 LECCIONES_CUANTAS = 5
@@ -1173,6 +1266,7 @@ def contrato():
     id (minúsculas y guiones, distinto de los ids de las piezas),
     forma y medidas de su sección en mm, en este orden:
 {_formas_en_palabras()}
+    Un «tablero» es solo para lo que no cabe en la máquina y no puede llevar juntas: se compra cortado a medida.
     material: {'; '.join(f"{m} (viene en {', '.join(fs)})" for m, fs in MATERIALES_EXTRA.items())}.
     largo en mm, cantidad (1 a 50), y corte: "mano" (la persona lo corta a ese largo con sierra o esmeril)
     o "entero" (va del largo que ya tiene, sin cortarlo).
@@ -1183,6 +1277,8 @@ def contrato():
   para y ajuste: opcionales, solo en un repuesto: para qué es y cómo calza. No los escribas: los pone la app con lo que
             dijo la persona.
   replica: opcional, solo en una réplica: qué copia y las medidas del original. No lo escribas: lo pone la app.
+  empalmes: opcional, solo en {' y '.join(EMPALMAN)}: las piezas largas que la app partió en dos, cada una con sus dos partes
+            y su cubrejunta. No lo escribas: lo pone la app. Si la receta que corriges lo trae, déjalo igual.
   adaptaciones: opcional, solo en una réplica: lo que cambió del original, hasta {MAX_ADAPTACIONES}. Cada una:
             {{"original": "…", "queda": "…", "porque": "…"}}, en frases cortas de una línea (hasta {ADAPTACION["original"]},
             {ADAPTACION["queda"]} y {ADAPTACION["porque"]} letras).

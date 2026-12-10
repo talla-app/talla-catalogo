@@ -19,7 +19,9 @@
   "operacion-rara",
   "puentes",
   "adorno",
-  "no-alcanza"
+  "no-alcanza",
+  "no-se-parte",
+  "empalme"
  ],
  "tipos": [
   "silla",
@@ -51,9 +53,11 @@
   "decoracion",
   "trofeo",
   "bartop",
+  "arcade",
   "control-arcade",
   "base-de-baile",
   "taca-taca",
+  "taca-taca-grande",
   "tablero-de-juego",
   "repuesto",
   "maceta",
@@ -77,8 +81,8 @@
   "catalogo.py": "f61a3796c483c6ed2bc4e2506cd33630e934805619658b054454f9a3d394b425",
   "foto_formato.py": "414f845688cb24771ab991119f04612c5254bd751450ec81281b48251b751eca",
   "paquete.py": "92ff7bf807c12f99a6c811e2cc4edf785275c802f9d429ded7bd32a3791037a6",
-  "proyecto_formato.py": "0b708593ffd3f8114fe0ae9d9cae82e413be6de7af40e41198bf4dee5d4b17b7",
-  "receta_formato.py": "910feaba7e1b6487ced676e5d2a2ecfac8346eca263c65c989d845634155c538"
+  "proyecto_formato.py": "e7a4bb1f7a15d51baa97b0329fc4abc71e449819b84a7bbd785d835680184cd9",
+  "receta_formato.py": "1373756a9a5c31799da00a409cd44a6cd7e7432846c33044a24acca075d5c4d0"
  },
  "copias_motor": {
   "adornos.js": "92e556d384403c2c1da3187f611bbadd9980298358598e504022eab8c62602b8",
@@ -103,7 +107,8 @@
    "material",
    "materiales",
    "union",
-   "autor"
+   "autor",
+   "replica"
   ]
  },
  "fotos": {

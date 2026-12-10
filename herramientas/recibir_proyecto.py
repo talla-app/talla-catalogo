@@ -70,8 +70,6 @@ RECETA = ("El proyecto del paquete no pasa la revisión del formato. Ábrelo en 
 FOTO = "La foto del paquete no pasa la revisión. Arma el paquete de nuevo desde la app, con otra foto si hace falta."
 CUENTA = "No pude leer la cuenta de GitHub de quien envía."
 SIN_NOMBRE = "Ya hay demasiados proyectos con ese mismo nombre. Cámbiale el nombre al tuyo y publícalo de nuevo."
-# La misma frase que da Talla al publicar: guardar de nuevo no la arregla, y la frase de RECETA diría que sí.
-REPLICA = proyecto_formato.REPLICA
 
 
 class Rechazo(Exception):
@@ -193,8 +191,6 @@ def recibir(raiz, crudo, autor):
     receta["autor"] = autor
     ident, categoria = receta["id"], receta.get("categoria")
     foto = {"formato": foto_formato.FORMATO, "id": ident, "jpeg": base64.b64encode(p["miniatura"]).decode("ascii")}
-    if "replica" in receta:
-        raise Rechazo(REPLICA)
     if proyecto_formato.validar(receta) or categoria not in proyecto_formato.CATEGORIAS:
         raise Rechazo(RECETA)
     if foto_formato.validar(foto):
@@ -294,7 +290,12 @@ def pagina(receta):
               ("Unión", md(receta["union"])),
               ("Piezas", f"{cortes} por cortar, {len(piezas)} distintas"),
               ("Lo publicó", f"[@{receta['autor']}](https://github.com/{receta['autor']})")]
-    lineas = [f"# {md(_es(receta['nombre']))}", "", "![La foto de quien lo hizo](foto.jpg)", ""]
+    lineas = [f"# {md(_es(receta['nombre']))}", ""]
+    aviso = proyecto_formato.basado_en(receta)
+    if aviso:
+        # Lo que copia lo escribió la persona: va como texto, igual que el nombre.
+        lineas += [f"> {md(aviso)}", ""]
+    lineas += ["![La foto de quien lo hizo](foto.jpg)", ""]
     if _es(receta.get("descripcion")):
         lineas += [md(_es(receta["descripcion"])), ""]
     lineas += ["| | |", "|---|---|"] + [f"| {k} | {v} |" for k, v in filas] + [""]
@@ -339,6 +340,9 @@ def portada(recetas):
         lineas += [f'<a href="{r["id"]}/"><img src="{r["id"]}/foto.jpg" width="260" alt="{r["id"]}"></a>', "",
                    f"**[{md(_es(r['nombre']))}]({r['id']}/)** · {md(r['categoria'])}, {md(r['material']['tipo'])} de "
                    f"{r['material']['grueso']:g} mm · @{r['autor']}", ""]
+        aviso = proyecto_formato.basado_en(r)
+        if aviso:
+            lineas += [md(aviso), ""]
     return "\n".join(lineas).rstrip("\n") + "\n"
 
 
