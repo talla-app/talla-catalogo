@@ -1,6 +1,7 @@
 {
  "reglas": [
   "fresa",
+  "caja-sin-fresa",
   "esquina",
   "fresa-no-entra",
   "contorno-malo",
@@ -70,13 +71,13 @@
   "catalogo.py": "f61a3796c483c6ed2bc4e2506cd33630e934805619658b054454f9a3d394b425",
   "foto_formato.py": "414f845688cb24771ab991119f04612c5254bd751450ec81281b48251b751eca",
   "paquete.py": "92ff7bf807c12f99a6c811e2cc4edf785275c802f9d429ded7bd32a3791037a6",
-  "proyecto_formato.py": "febd15ef5ba84a2fbc519855e064b5e9898f8a36013c4109a9f9668c643c84d2",
-  "receta_formato.py": "19dd1aec0d6d271edf111cb0742a1092c12cde69a0fbaa8a010afd836a242918"
+  "proyecto_formato.py": "bb5a093d49e274d0467c3d257cd116d0591962430d4075863cbca2240e734387",
+  "receta_formato.py": "a2f0c3dcfae1a0ab8b81e5b1d54ed874027b1683b129340893ae3e8424fd937f"
  },
  "copias_motor": {
-  "adornos.js": "5ef607c97246363b38d12a47a76044b702ced0c1ebcca4aaa733e38bcf3cc666",
-  "geometria.js": "425f808881e02b5aaedb03b6666ff3b2f2cf0c688aa3ed46c00e9d77c0691c50",
-  "plano.js": "2a0a35b0033db84290da38be8a40491e6cc0ebc0857830a1e9f74c504380ec9b"
+  "adornos.js": "92dc484ba039353f50ab2ba96499bedac006f69481c36f9720079b975e2bfd5a",
+  "geometria.js": "0885527ef5db761dee4fecfabf524160d7d0b70b73c4af9014e5b528a866c130",
+  "plano.js": "402ca5fc69316a9a1c7b4bbf0fb14cb49de48a7a76e3658c962e9f847ba958ed"
  },
  "proyectos": {
   "validador": "proyecto_formato",
@@ -94,6 +95,7 @@
    "nombre",
    "descripcion",
    "material",
+   "materiales",
    "union",
    "autor"
   ]
@@ -114,6 +116,7 @@
  "ejemplos": [
   "banco-nordico",
   "caja-sin-tornillos",
+  "lampara-de-mesa",
   "numero-casa",
   "repisa-con-barra"
  ]

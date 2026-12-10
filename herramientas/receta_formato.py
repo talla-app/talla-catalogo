@@ -19,10 +19,13 @@ instalado son de la pieza; aquí solo `validar`, `FORMATO`, `CATEGORIAS`, `ESTIL
   "descripcion": {"es": "…"},                 # ≤ 200
   "material": {"tipo": "mdf", "grueso": 15,   # tipo: uno de MATERIALES; grueso y plancha en mm
                "plancha": [1520, 2440]},
+  "materiales": {"acrilico-5": {"tipo": "acrilico", "grueso": 5,   # opcional: de 1 a MAX_MATERIALES más, cada uno con
+                                "plancha": [600, 900]}},          # su clave; la pieza que va en uno lo dice
   "union": "caja-y-espiga",                   # una de UNIONES: así se pide «con o sin tornillos»
   "parametros": {"ancho": 900, "alto": 450},  # los que la persona mueve; nombre [a-z][a-z0-9_]*, valor en MM
   "piezas": [{
     "id": "lateral", "cantidad": 2,
+    "material": "acrilico-5",                         # opcional: una clave de «materiales»; sin él, va en «material»
     "contorno": [["M", 0, 0], ["L", 300, 0], ["Z"]],   # cerrado, en mm, cara arriba
     "huecos": [[["M", 40, 40], ["L", 80, 40], ["Z"]]], # opcional
     "operaciones": [{"tipo": "contorno", "fresa": "recta-6", "profundidad": 15, "pasada": 3,
@@ -38,6 +41,11 @@ instalado son de la pieza; aquí solo `validar`, `FORMATO`, `CATEGORIAS`, `ESTIL
 
 Los `extras` son parte del proyecto pero no de la máquina: una barra de fierro, un tubo, un listón. Se ponen en `ensamble` con
 su id, igual que una pieza, y nunca llevan operaciones. Sin ellos, una repisa con barra se dibujaba como dos tablas en el aire.
+
+`materiales` es para un proyecto de más de un material o de más de un grueso: una lámpara con la base de terciado y el
+cuerpo de acrílico. Cada pieza va en un solo material, y cada material se corta aparte, con su fresa y en sus planchas.
+Una receta sin `materiales` es de un solo material, como siempre. Dos materiales del mismo tipo y el mismo grueso son el
+mismo y no pueden estar dos veces, y cada clave la usa al menos una pieza.
 """
 import math
 import re
@@ -136,13 +144,37 @@ def tipo_en_palabras(tipo):
         ls.append("Va fijo a la pared: dale por dónde fijarlo (agujeros para tornillos o un listón atrás) y que pese poco.")
     if t["intemperie"]:
         ls.append("Vive a la intemperie: que el agua corra y no se junte (tablillas separadas o agujeros de desagüe).")
+    if tipo in SE_PARA:
+        ls.append(SE_PARA[tipo])
     return ls
 
 # Cómo se leía «categoria» en el formato 1. Lo que no se puede saber queda en «mueble» o «decoracion»: no se inventa un tipo.
 CATEGORIAS_1 = ("mueble", "letrero", "trofeo", "caja", "juguete", "utensilio", "pieza", "decoracion")
 
-CAMPOS = {"formato", "id", "categoria", "estilo", "nombre", "descripcion", "material", "union", "parametros",
+CAMPOS = {"formato", "id", "categoria", "estilo", "nombre", "descripcion", "material", "materiales", "union", "parametros",
           "piezas", "ensamble", "armado", "extras", "autor", "etiquetas"}
+# Cuántos materiales más puede llevar un proyecto, además del de «material»: 4 en total.
+MAX_MATERIALES = 3
+# Las uniones que juntan dos piezas en un mismo plano, canto contra canto: piden el mismo grueso a los dos lados.
+MISMO_GRUESO = ("cola-de-milano",)
+
+# Las patas de un estilo, a qué tipos de objeto les tocan. Un mueble se para sobre patas; una caja o una repisa, sobre patas
+# o apoyos (en la repisa, la escuadra). Una lámpara, un reloj o un trofeo no llevan patas por el estilo: cómo se paran lo
+# dice su ficha (SE_PARA) o la persona. Es lo que muestra la pantalla al mirar el estilo (ui/app.js, con la familia de
+# ui/motor/muestras.js: «mueble», «caja», «pared»), y pruebas/test_app.py revisa que no se separen. Antes el pedido decía
+# «patas inclinadas y finas» de una lámpara de mesa mid-century, y la IA le ponía patas.
+APOYO_ESTILO = {
+    **{t: "patas" for t in ("banco", "mesa", "escritorio", "velador", "silla", "piso", "sitial", "piso-bar", "banca", "mesa-centro",
+                            "mesa-lateral", "mesa-terraza", "sofa", "cama", "estante", "mueble")},
+    **{t: "apoyos" for t in ("caja", "organizador", "maceta", "repisa")},
+}
+#: Cómo se para un tipo de objeto que no lleva las patas del estilo, si la persona no dice otra cosa. Es lo que dibuja su
+#: muestra (ui/motor/muestras.js → LUCES y PLANOS): una base.
+SE_PARA = {
+    "lampara": "Se para sobre una mesa con una base, no con patas, salvo que la persona pida otra cosa.",
+    "lampara-pie": "Se para en el suelo sobre una base ancha, no con patas, salvo que la persona pida otra cosa.",
+    "trofeo": "Se para sobre una base, no con patas.",
+}
 
 # Los estilos, con sus PROPIEDADES, no solo su nombre. Un estilo no es una palabra que se pone en la ficha: son decisiones de
 # medida que se pueden seguir y revisar. `radio` es el rango del radio de las esquinas en mm, `forma` qué hace con las esquinas
@@ -155,8 +187,8 @@ ESTILOS = {
         "radio": (12.0, 40.0), "forma": "curvas", "peso": "liviano",
         "patas": "inclinadas y finas", "canto": "redondeado",
         "materiales": ("pino", "terciado", "nativa"), "junta": False,
-        "dice": {"es": "Patas inclinadas y finas, esquinas bien redondeadas, madera clara a la vista y ningún adorno pegado.",
-                 "en": "Splayed tapered legs, generous rounded corners, pale wood on show and no applied ornament."},
+        "dice": {"es": "Esquinas bien redondeadas, piezas finas, madera clara a la vista y ningún adorno pegado.",
+                 "en": "Generous rounded corners, slim parts, pale wood on show and no applied ornament."},
     },
     "japandi": {
         "radio": (2.0, 10.0), "forma": "rectas", "peso": "liviano", "patas": "rectas, al ras", "canto": "chaflán",
@@ -167,8 +199,8 @@ ESTILOS = {
     "escandinavo": {
         "radio": (8.0, 25.0), "forma": "curvas", "peso": "liviano", "patas": "rectas y separadas", "canto": "redondeado",
         "materiales": ("pino", "terciado", "mdf"), "junta": False,
-        "dice": {"es": "Liviano y claro: patas separadas, nada macizo, mucho aire bajo el mueble.",
-                 "en": "Light and pale: legs set apart, nothing heavy, plenty of air under the piece."},
+        "dice": {"es": "Liviano y claro: nada macizo, mucho aire entre las piezas.",
+                 "en": "Light and pale: nothing heavy, plenty of air between the parts."},
     },
     "industrial": {
         "radio": (0.0, 6.0), "forma": "chaflan", "peso": "medio", "patas": "marco a la vista", "canto": "vivo",
@@ -200,6 +232,42 @@ ESTILOS = {
         "dice": {"es": "Secciones gruesas, encaje grande a la vista, nada fino ni pulido.",
                  "en": "Thick sections, big visible joinery, nothing fine or polished."},
     },
+    "bauhaus": {
+        "radio": (0.0, 3.0), "forma": "circulos", "peso": "medio", "patas": "en arco de medio círculo", "canto": "vivo",
+        "materiales": ("terciado", "mdf", "acrilico"), "junta": False,
+        "dice": {"es": "Círculos y rectas, nada más: cada forma sale de su uso y no lleva ningún adorno.",
+                 "en": "Circles and straight lines, nothing else: every shape comes from its use and carries no ornament."},
+    },
+    "minimalista": {
+        "radio": (1.0, 4.0), "forma": "rectas", "peso": "liviano", "patas": "tableros enteros, al ras", "canto": "recto",
+        "materiales": ("mdf", "terciado", "acrilico"), "junta": False,
+        "dice": {"es": "Lo menos posible: pocas piezas, planos lisos, cantos rectos y ningún encaje a la vista.",
+                 "en": "As little as possible: few parts, plain flat faces, straight edges and no joint on show."},
+    },
+    "organico": {
+        "radio": (20.0, 60.0), "forma": "libre", "peso": "medio", "patas": "en curva continua", "canto": "redondeado",
+        "materiales": ("terciado", "nativa", "mdf"), "junta": False,
+        "dice": {"es": "Curvas libres, como una piedra de río: ningún lado recto donde puede ir una curva.",
+                 "en": "Free curves, like a river stone: no straight side where a curve can go."},
+    },
+    "parametrico": {
+        "radio": (3.0, 15.0), "forma": "costillas", "peso": "liviano", "patas": "costillas que llegan al suelo", "canto": "vivo",
+        "materiales": ("terciado", "mdf", "acrilico"), "junta": True,
+        "dice": {"es": "El volumen se arma con costillas que se cruzan en rejilla: se ve a través, y el perfil de las costillas dibuja la forma.",
+                 "en": "The volume is built from ribs that cross in a grid: you can see through it, and the profile of the ribs draws the shape."},
+    },
+    "infantil": {
+        "radio": (15.0, 40.0), "forma": "sin-puntas", "peso": "macizo", "patas": "anchas y redondeadas", "canto": "redondeado",
+        "materiales": ("terciado", "pino", "nativa"), "junta": False,
+        "dice": {"es": "Todo redondeado: ninguna punta ni canto vivo, formas simples y estables.",
+                 "en": "Everything rounded: no point and no sharp edge, simple and stable shapes."},
+    },
+    "retro": {
+        "radio": (0.0, 4.0), "forma": "angulos", "peso": "medio", "patas": "en cuña", "canto": "chaflán",
+        "materiales": ("mdf", "terciado", "acrilico"), "junta": False,
+        "dice": {"es": "Años 80: ángulos marcados y biseles grandes, siluetas en cuña, diagonales y ninguna curva.",
+                 "en": "The 80s: bold angles and big bevels, wedge outlines, diagonals and no curves."},
+    },
 }
 
 #: Lo que la forma y el peso de un estilo le piden a un diseño, dicho para la IA. Las claves son las de ui/motor/muestras.js →
@@ -210,6 +278,11 @@ FORMAS_ESTILO = {
     "vivas": "esquinas vivas, sin redondear",
     "chaflan": "esquinas cortadas en diagonal (chaflán), no redondas",
     "escalon": "esquinas en escalones, siempre simétricas",
+    "circulos": "solo círculos, medios círculos y rectas: lo que puede ser redondo es un círculo entero, y lo recto queda con la esquina viva",
+    "libre": "curvas libres y continuas en todo borde que queda a la vista, sin esquinas marcadas",
+    "costillas": "el volumen se arma con costillas planas y paralelas, cruzadas en ángulo recto con otras (en rejilla) y con aire entre ellas; el perfil de las costillas dibuja la forma",
+    "sin-puntas": "todo redondeado: ninguna punta ni esquina viva en ninguna pieza, tampoco en las aberturas",
+    "angulos": "ángulos marcados y biseles grandes (diagonales), sin curvas",
 }
 PESOS_ESTILO = {
     "liviano": "liviano (piezas angostas y aire entre ellas, nada macizo)",
@@ -218,11 +291,15 @@ PESOS_ESTILO = {
 }
 
 
-def estilo_en_palabras(ident):
-    """Las propiedades de un estilo en una frase para la IA: medidas y reglas, no adjetivos."""
+def estilo_en_palabras(ident, tipo=None):
+    """Las propiedades de un estilo en una frase para la IA: medidas y reglas, no adjetivos. Con el tipo de objeto, las
+    patas van solo si a ese tipo le tocan (APOYO_ESTILO); sin tipo (la lista de todos los estilos), «si los lleva»."""
     p = ESTILOS[ident]
+    apoyo = APOYO_ESTILO.get(tipo)
+    patas = (f"patas o apoyos, si los lleva: {p['patas']}; " if not tipo else f"patas: {p['patas']}; " if apoyo == "patas"
+             else f"patas o apoyos: {p['patas']}; " if apoyo else "")
     return (f"esquinas de {_corto(p['radio'][0])} a {_corto(p['radio'][1])} mm de radio; formas: {FORMAS_ESTILO[p['forma']]}; "
-            f"peso a la vista: {PESOS_ESTILO[p['peso']]}; patas o apoyos, si los lleva: {p['patas']}; canto {p['canto']}; "
+            f"peso a la vista: {PESOS_ESTILO[p['peso']]}; {patas}canto {p['canto']}; "
             f"el encaje {'se ve a propósito' if p['junta'] else 'no se ve'}")
 
 
@@ -410,7 +487,7 @@ def _pieza(p, donde, e, vistos):
         e.append(f"{donde}: no es un objeto")
         return
     for k in p:
-        if k not in {"id", "cantidad", "contorno", "huecos", "operaciones", "adornos"}:
+        if k not in {"id", "cantidad", "material", "contorno", "huecos", "operaciones", "adornos"}:
             e.append(f"{donde}: campo desconocido: {k}")
     pid = p.get("id")
     if not isinstance(pid, str) or not re.fullmatch(ID, pid) or len(pid) > 60:
@@ -544,17 +621,18 @@ def validar(r):
     if not _textos(r.get("descripcion"), 200):
         e.append("descripcion")
 
-    m = r.get("material")
-    if not isinstance(m, dict) or set(m) - {"tipo", "grueso", "plancha"}:
-        e.append("material")
-    else:
-        if m.get("tipo") not in MATERIALES:
-            e.append("material.tipo")
-        if not _numero(m.get("grueso"), (0.5, 100)):
-            e.append("material.grueso")
-        pl = m.get("plancha")
-        if not isinstance(pl, list) or len(pl) != 2 or not all(_numero(x, (10, 5000)) for x in pl):
-            e.append("material.plancha")
+    _material(r.get("material"), "material", e)
+    otros = r.get("materiales")
+    if otros is not None:
+        if not isinstance(otros, dict) or not (1 <= len(otros) <= MAX_MATERIALES):
+            e.append("materiales")
+            otros = None
+        else:
+            for k, m in otros.items():
+                if not isinstance(k, str) or not re.fullmatch(ID, k) or len(k) > 40:
+                    e.append("materiales: clave")
+                else:
+                    _material(m, f"materiales.{k}", e)
 
     if r.get("union") not in UNIONES:
         e.append("union")
@@ -580,6 +658,30 @@ def validar(r):
         for x in piezas:
             if isinstance(x, dict) and isinstance(x.get("id"), str) and _numero(x.get("cantidad"), (1, 200)):
                 cuantas[x["id"]] = int(x["cantidad"])
+
+    # El material de cada pieza: una clave de «materiales», o nada (va en «material»).
+    usadas = set()
+    if isinstance(piezas, list):
+        for i, x in enumerate(piezas):
+            if not isinstance(x, dict) or "material" not in x:
+                continue
+            if not isinstance(otros, dict) or x["material"] not in otros:
+                e.append(f"piezas[{i}]: material")
+            else:
+                usadas.add(x["material"])
+    if isinstance(otros, dict) and otros:
+        for k in otros:
+            if isinstance(k, str) and k not in usadas:
+                e.append(f"materiales.{k}: ninguna pieza va en este material")
+        vistos_m = set()
+        for m in [r.get("material"), *otros.values()]:
+            if isinstance(m, dict) and isinstance(m.get("tipo"), str) and _numero(m.get("grueso"), (0.5, 100)):
+                par = (m["tipo"], round(float(m["grueso"]), 2))
+                if par in vistos_m:
+                    e.append(f"materiales: {par[0]} de {par[1]:g} mm está dos veces")
+                vistos_m.add(par)
+        if r.get("union") in MISMO_GRUESO and len({g for _, g in vistos_m}) > 1:
+            e.append("union: la cola de milano une piezas del mismo grueso")
 
     # Lo que no corta la CNC. Comparte los ids con las piezas, porque el ensamble y el armado los nombran igual.
     extras = r.get("extras")
@@ -654,6 +756,46 @@ def validar(r):
     return e
 
 
+def _material(m, donde, e):
+    """Un material: tipo, grueso y plancha. El de «material» y cada uno de «materiales» se validan igual."""
+    if not isinstance(m, dict) or set(m) - {"tipo", "grueso", "plancha"}:
+        e.append(donde)
+        return
+    if m.get("tipo") not in MATERIALES:
+        e.append(f"{donde}.tipo")
+    if not _numero(m.get("grueso"), (0.5, 100)):
+        e.append(f"{donde}.grueso")
+    pl = m.get("plancha")
+    if not isinstance(pl, list) or len(pl) != 2 or not all(_numero(x, (10, 5000)) for x in pl):
+        e.append(f"{donde}.plancha")
+
+
+def materiales(r):
+    """Los materiales de una receta ya validada, el de arriba primero: [{clave, tipo, grueso, plancha}]. El de arriba
+    tiene la clave "". Es lo mismo que G.materiales en ui/motor/geometria.js."""
+    ms = [{"clave": "", **(r.get("material") or {})}]
+    for k, m in (r.get("materiales") or {}).items():
+        ms.append({"clave": k, **m})
+    return ms
+
+
+def clave_de(tipo, grueso):
+    """La clave de un material en «materiales»: el tipo y el grueso, con guion por punto («acrilico-5», «mdf-5-5»). La
+    misma de claveDe en ui/app.js."""
+    return f"{tipo}-{float(grueso):g}".replace(".", "-")
+
+
+def material_de(r, pieza):
+    """El material de una pieza (su dict o su id): el de su clave, o el de arriba. Lo mismo que G.materialDe."""
+    if isinstance(pieza, str):
+        pieza = next((p for p in r.get("piezas") or [] if isinstance(p, dict) and p.get("id") == pieza), None)
+    clave = pieza.get("material") if isinstance(pieza, dict) else None
+    otros = r.get("materiales") or {}
+    if isinstance(clave, str) and clave in otros:
+        return {"clave": clave, **otros[clave]}
+    return {"clave": "", **(r.get("material") or {})}
+
+
 def migrar(r):
     """Sube una receta del formato 1 al de ahora. Devuelve una copia; una receta que ya está al día se devuelve igual.
 
@@ -697,6 +839,10 @@ VUELCO = 5
 CUELGAN = tuple(t for t, p in TIPOS.items() if p["cuelga"])
 LECCIONES = {
     "fresa": "La fresa y la pasada de cada operación son las que eligió la app. No pongas otra.",
+    "caja-sin-fresa": "Una caja que atraviesa una pieza mide de ancho el grueso de la pieza que entra. La fresa que la corta "
+                      f"es {HOLGURA_ENCAJE:g} mm más angosta que eso y tiene que cortar de largo todo el grueso de la pieza "
+                      "que la recibe. Por eso una pieza delgada no entra en una caja pasante de una gruesa: en terciado de "
+                      "15 mm entra un acrílico de 4 mm o más, no uno de 3. Engruesa la pieza que entra o usa otra unión.",
     "esquina": "Un rincón interior es un ángulo recto (la app le pone el alivio) o una curva de radio mayor que el radio de la "
                "fresa. Una entrada o muesca del contorno mide de ancho el diámetro de la fresa más "
                f"{HOLGURA_ENCAJE:g} mm, o más.",
@@ -808,11 +954,17 @@ def contrato():
   descripcion: {{"es": "…", "en": "…"}}, hasta 200 caracteres.
   material: {{"tipo": uno de {', '.join(MATERIALES)}, "grueso": de 0,5 a 100 mm,
               "plancha": [ancho, largo] en mm, de 10 a 5000}}.
+  materiales: opcional, solo si el proyecto lleva piezas de otro material o de otro grueso (la base de terciado y el cuerpo
+              de acrílico). {{"<clave>": {{"tipo", "grueso", "plancha"}}, …}}, de 1 a {MAX_MATERIALES}, cada uno como «material».
+              La clave va en minúsculas y guiones, con el tipo y el grueso: "acrilico-5". Dos materiales del mismo tipo y
+              el mismo grueso son uno solo, y cada uno lo usa por lo menos una pieza.
   union: una de {', '.join(UNIONES)}.
   parametros: las medidas que la persona puede mover, en milímetros. Nombres en minúsculas sin tildes
               (ancho, alto, fondo, largo…), hasta {MAX_PARAMETROS}.
   piezas: de 1 a {MAX_PIEZAS}. Cada una:
     id (minúsculas y guiones), cantidad (1 a 200, cuántas se cortan iguales),
+    material: opcional, la clave de «materiales» de esta pieza. Sin «material», la pieza va en el de arriba. El grueso de
+              una pieza es el de su material.
     contorno: lista de comandos tipo SVG, en milímetros, vista desde arriba. Empieza con M y solo ahí,
               termina con ["Z"]. Comandos: {comandos}.
     huecos: lista de contornos cerrados que se vacían dentro de la pieza (hasta {MAX_HUECOS}). Opcional.
@@ -861,7 +1013,13 @@ Reglas que la app revisa y que hacen que una receta se rechace entera:
     ancho lo mismo que el grueso del material (con {_corto(COMO_CAJA)} mm de diferencia o menos) se revisa igual como caja.
   · Cada pieza lleva UNA operación de contorno con lado «fuera»: es la que la recorta. No hace falta otro contorno para
     las aberturas. Solo si quieres otra fresa para ellas, agrega un contorno con lado «dentro». No uses «encima».
-  · El grueso de la ranura o la caja es el grueso del material, para que la otra pieza entre.
+  · El ancho de una ranura o una caja es el grueso de la pieza que entra, para que entre: con varios materiales, el de
+    esa pieza, no el de la que la recibe. Una caja atraviesa el grueso de la pieza que la recibe, y una espiga mide de
+    largo eso mismo.
+  · Una caja que atraviesa una pieza la corta una fresa {_corto(HOLGURA_ENCAJE)} mm más angosta que la pieza que entra, que
+    tiene que cortar de largo todo el grueso de la que la recibe, más 1 mm. Por eso una pieza delgada no entra en una caja
+    pasante de una gruesa: en terciado de 15 mm entra un acrílico de 4 mm o más, no uno de 3.
+  · {', '.join(MISMO_GRUESO)} une piezas del mismo grueso: con esa unión el proyecto es de un solo grueso.
   · Las esquinas internas de un encaje necesitan alivio (hueso de perro): una fresa redonda no hace una
     esquina en ángulo recto.
   · Si un extra cruza una pieza, esa pieza lleva un hueco con la forma de su sección, de su misma medida o hasta 0,3 mm más

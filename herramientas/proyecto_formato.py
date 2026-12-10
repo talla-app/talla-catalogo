@@ -16,7 +16,9 @@ FORMATO = receta_formato.FORMATO
 CATEGORIAS = receta_formato.CATEGORIAS
 CAMPOS = receta_formato.CAMPOS
 #: Lo que lleva la entrada del índice (el repo del catálogo arma su índice con esta lista: herramientas/conocidos.json).
-RESUMEN = ("formato", "id", "categoria", "estilo", "nombre", "descripcion", "material", "union", "autor")
+RESUMEN = ("formato", "id", "categoria", "estilo", "nombre", "descripcion", "material", "materiales", "union", "autor")
+#: Lo que dice receta_formato.validar de un material que no usa ninguna pieza.
+SIN_PIEZAS = "ninguna pieza va en este material"
 #: Un nombre de usuario de GitHub: letras, números y guiones, hasta 39.
 AUTOR = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?"
 
@@ -32,8 +34,10 @@ def validar(obj):
         p.append("autor")
     problemas = receta_formato.validar(obj)
     if set(obj) <= set(RESUMEN):
-        # El resumen no trae piezas ni ensamble: de la receta se le exigen solo sus propios campos.
-        problemas = [x for x in problemas if re.split(r"[.\[: ]", x, maxsplit=1)[0] in RESUMEN]
+        # El resumen no trae piezas ni ensamble: de la receta se le exigen solo sus propios campos. Sin piezas, ningún
+        # material de «materiales» lo usa una pieza: eso se revisa en el proyecto entero.
+        problemas = [x for x in problemas if re.split(r"[.\[: ]", x, maxsplit=1)[0] in RESUMEN
+                     and not x.endswith(SIN_PIEZAS)]
     return p + [x for x in problemas if x not in p]
 
 

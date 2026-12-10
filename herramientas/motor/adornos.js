@@ -331,10 +331,11 @@
     const e = [];
     try {
       if (!receta || !Array.isArray(receta.piezas)) return e;
-      const grueso = (receta.material && receta.material.grueso) || 0;
       for (const p of receta.piezas) {
         if (!p || !Array.isArray(p.adornos) || !p.adornos.length || (solo && p.id !== solo)) continue;
         const pieza = p.id;
+        // El material y el grueso de esta pieza: con varios materiales, no es siempre el de arriba de la receta.
+        const md = G.materialDe(receta, p), grueso = md.grueso || 0;
         const borde = G.leerContorno(p.contorno);
         const huecos = (p.huecos || []).map((h) => G.leerContorno(h));
         const rutas = [];
@@ -411,7 +412,7 @@
           } else {
             const baja = num(a.profundidad) ? a.profundidad : Ad.GRABADO;
             const F = globalThis.TallaFresas;
-            if (F && receta.material && !F.elegir(receta.material.tipo, "grabado", { profundidad: baja })) {
+            if (F && md.tipo && !F.elegir(md.tipo, "grabado", { profundidad: baja })) {
               e.push(malo("{pieza}: no tengo una fresa para grabar el adorno {n} en ese material", { pieza, n }));
             }
             if (grueso && baja > grueso - 1) {
@@ -439,7 +440,7 @@
     const ops = [];
     if (!pieza || !Array.isArray(pieza.adornos) || !pieza.adornos.length) return ops;
     const F = globalThis.TallaFresas;
-    const material = ((receta || {}).material || {}).tipo, grueso = ((receta || {}).material || {}).grueso || 0;
+    const md = G.materialDe(receta, pieza), material = md.tipo, grueso = md.grueso || 0;
     const corta = (pieza.operaciones || []).find((x) => x && x.tipo === "contorno");
     pieza.adornos.forEach((a, i) => {
       const p = Ad.puntos(a);

@@ -275,7 +275,8 @@ class UnProyecto(unittest.TestCase):
         recibir_proyecto.recibir(self.raiz, self.paquete(), "ana-perez")
         indice = json.loads(self.leer("proyectos", "index.json"))
         entrada = indice["proyectos"][0]
-        self.assertEqual(set(entrada), set(proyecto_formato.RESUMEN) | {"ruta", "sha256", "tamano"})
+        # «materiales» va solo en un proyecto de varios materiales: el letrero de Ana es de uno.
+        self.assertEqual(set(entrada), set(proyecto_formato.RESUMEN) - {"materiales"} | {"ruta", "sha256", "tamano"})
         self.assertNotIn("piezas", entrada)
         self.assertEqual(entrada["ruta"], "proyectos/letrero/letrero-de-ana.json")
         de_la_app = {k: v for k, v in TALLA["proyectos"].items() if k != "campos"}
