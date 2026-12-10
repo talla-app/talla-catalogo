@@ -50,6 +50,11 @@
   "letrero",
   "decoracion",
   "trofeo",
+  "bartop",
+  "control-arcade",
+  "base-de-baile",
+  "taca-taca",
+  "tablero-de-juego",
   "maceta",
   "juguete",
   "utensilio",
@@ -72,10 +77,10 @@
   "foto_formato.py": "414f845688cb24771ab991119f04612c5254bd751450ec81281b48251b751eca",
   "paquete.py": "92ff7bf807c12f99a6c811e2cc4edf785275c802f9d429ded7bd32a3791037a6",
   "proyecto_formato.py": "bb5a093d49e274d0467c3d257cd116d0591962430d4075863cbca2240e734387",
-  "receta_formato.py": "a2f0c3dcfae1a0ab8b81e5b1d54ed874027b1683b129340893ae3e8424fd937f"
+  "receta_formato.py": "8b7e0e64299c92407aa201d40a21ed771cf3b8b0d42bf888ae6e9616c262e33c"
  },
  "copias_motor": {
-  "adornos.js": "92dc484ba039353f50ab2ba96499bedac006f69481c36f9720079b975e2bfd5a",
+  "adornos.js": "92e556d384403c2c1da3187f611bbadd9980298358598e504022eab8c62602b8",
   "geometria.js": "0885527ef5db761dee4fecfabf524160d7d0b70b73c4af9014e5b528a866c130",
   "plano.js": "402ca5fc69316a9a1c7b4bbf0fb14cb49de48a7a76e3658c962e9f847ba958ed"
  },

@@ -66,6 +66,7 @@ SECCIONES = {
     "guardar": ("repisa", "estante", "mueble", "caja", "organizador"),
     "luz": ("lampara", "lampara-pie", "lampara-techo", "aplique"),
     "adorno": ("espejo", "reloj", "letrero", "decoracion", "trofeo"),
+    "juegos": ("bartop", "control-arcade", "base-de-baile", "taca-taca", "tablero-de-juego"),
     "otros": ("maceta", "juguete", "utensilio", "soporte", "pieza"),
 }
 CATEGORIAS = tuple(t for ts in SECCIONES.values() for t in ts)
@@ -113,6 +114,12 @@ TIPOS = {
     "letrero": _tipo({"alto": (150, 600), "ancho": (300, 1200)}, ("mdf", "pvc", "acrilico", "aluminio-compuesto", "terciado"), (3, 15)),
     "decoracion": _tipo({}, ("mdf", "terciado", "acrilico"), (3, 15)),
     "trofeo": _tipo({"alto": (150, 350)}, ("acrilico", "mdf", "terciado"), (3, 15)),
+    # Los juegos. Sus medidas son criterio de taller, como las demás: no salieron de un plano ni de una norma.
+    "bartop": _tipo({"alto": (550, 700), "ancho": (450, 560), "fondo": (400, 550)}, ("mdf", "terciado"), (12, 18)),
+    "control-arcade": _tipo({"ancho": (300, 450), "fondo": (200, 280), "alto": (60, 120)}, ("mdf", "terciado", "acrilico"), (6, 12)),
+    "base-de-baile": _tipo({"ancho": (800, 900), "fondo": (800, 900), "alto": (25, 60)}, ("terciado", "pino"), (15, 18)),
+    "taca-taca": _tipo({"ancho": (600, 850), "fondo": (350, 450), "alto": (100, 180)}, ("mdf", "terciado", "pino"), (9, 18)),
+    "tablero-de-juego": _tipo({"ancho": (250, 500)}, ("mdf", "terciado", "acrilico"), (3, 12)),
     "maceta": _tipo({"alto": (200, 500), "ancho": (200, 500)}, ("pino", "terciado", "nativa", "pvc"), (10, 18), intemperie=True),
     "juguete": _tipo({}, ("terciado", "pino", "nativa"), (6, 18)),
     "utensilio": _tipo({}, ("nativa", "pino"), (18, 25)),
@@ -124,6 +131,63 @@ MEDIDAS_TIPO = {
     "asiento": "asiento a {a}–{b} mm del suelo", "cubierta": "cubierta a {a}–{b} mm del suelo", "alto": "alto total de {a}–{b} mm",
     "ancho": "ancho de {a}–{b} mm", "fondo": "fondo de {a}–{b} mm", "largo": "largo de {a}–{b} mm",
     "diametro": "diámetro de {a}–{b} mm",
+}
+
+
+#: Lo que la ficha de un juego le dice a la IA además de sus medidas: de qué partes se arma, qué se compra hecho y no se
+#: diseña, qué no corta la CNC (va en «extras») y qué parte no es de Talla. Lo mismo que lee la persona antes de elegir el
+#: tipo (ui/app.js → NOTA_TIPO). Cada pieza cabe en la superficie de corte: la medida va en el pedido, con lo elegido.
+#: La base de baile: con cuántos kilos al medio de un panel se calcula (ui/motor/resiste.js → CARGAS) y, con ese peso, la luz
+#: sin apoyo que aguanta un panel de ese material, ese grueso y ese ancho, en mm. pruebas/test_app.py saca la cuenta de nuevo
+#: con los números del motor.
+SALTO = {"kg": 300, "material": "terciado", "grueso": 18, "ancho": 280, "luz": 150}
+_CABE = ("Cada pieza cabe entera en la superficie de corte de la máquina: lo que saldría más grande se hace en piezas que "
+         "se unen.")
+_ELECTRICA = ("La parte eléctrica y la electrónica no son de este diseño: no las dibujes ni las expliques en el armado. El "
+              "diseño deja el lugar y las aberturas.")
+#: El tablero más grueso en que se sujeta un botón arcade con su tuerca, en mm (Sanwa OBSN-30 y OBSN-24: «取付板厚：5mm MAX»).
+TABLERO_BOTON = 5.0
+_BOTONES = (
+    f"Un botón se sujeta en un tablero de {TABLERO_BOTON:g} mm o menos. Si el panel es más grueso, pon los botones en una placa "
+    "delgada sobre una abertura del panel, o di en el armado que el panel se rebaja por detrás, a mano, alrededor de cada botón.")
+DICE_TIPO = {
+    "bartop": (
+        "Es un arcade de sobremesa: dos costados con el perfil del mueble y, entre ellos, la base, el fondo, el techo, el "
+        "panel de control inclinado y el marco de la pantalla, que va echado atrás. Atrás lleva ranuras o una abertura "
+        "para que salga el calor.",
+        "La pantalla, la palanca, los botones, el parlante y el ventilador se compran hechos: son aberturas en el panel, "
+        "en el marco o en un costado, no piezas.",
+        "Los botones, el parlante y el ventilador van en «componentes» de la pieza que los lleva: su recorte lo dibuja la app. "
+        "La palanca y la pantalla no están en esa lista: su abertura es un hueco, con la medida que diga la persona.",
+        _BOTONES, _ELECTRICA, _CABE),
+    "control-arcade": (
+        "Es una caja baja con el panel arriba: la palanca a un lado y los botones al otro, con lugar para apoyar las "
+        "manos. La base o el fondo se saca con tornillos, para llegar a los cables.",
+        "La palanca y los botones se compran hechos: son aberturas en el panel, no piezas.",
+        "Los botones van en «componentes» del panel: su recorte lo dibuja la app. La palanca no está en esa lista: su "
+        "abertura es un hueco, con la medida que diga la persona.",
+        _BOTONES, _ELECTRICA, _CABE),
+    "base-de-baile": (
+        "Es una plataforma baja que se pisa y sobre la que se salta: nueve paneles en tres filas de tres, y cuatro de "
+        "ellos son las flechas. Cada panel se apoya en todo su contorno, y los que se pisan llevan apoyo también al medio.",
+        "La plataforma entera mide más que la superficie de corte de una máquina chica: va en paneles sobre un bastidor "
+        "de varias piezas, nunca en una sola pieza.",
+        f"Tiene que aguantar a una persona que salta: se calcula con {SALTO['kg']} kg al medio de cada tablero que se pisa. "
+        f"Con ese peso, un panel de {SALTO['material']} de {SALTO['grueso']} mm y {SALTO['ancho']} mm de ancho aguanta a lo más "
+        f"{SALTO['luz']} mm de luz sin apoyo: ponle un apoyo al medio, o apóyalo entero sobre una base. Más delgado, menos luz.",
+        "Los sensores de cada flecha se compran hechos: el diseño deja el espacio bajo el panel y por dónde pasan los cables.",
+        _ELECTRICA, _CABE),
+    "taca-taca": (
+        "Es un taca taca de mesa: una cancha con cuatro paredes, un arco en cada punta y agujeros en las paredes largas "
+        "por donde pasan las barras.",
+        "Las barras no las corta la CNC: van en «extras», como barras o tubos redondos que se compran y se cortan a mano. "
+        "El agujero de cada barra es una abertura redonda, un poco más ancha que la barra para que gire.",
+        "Los jugadores sí son piezas: planos, con un agujero del diámetro de la barra. Los mangos y la pelota se compran.",
+        _CABE),
+    "tablero-de-juego": (
+        "Es un tablero plano: las casillas van grabadas, o caladas en una capa que se pega sobre otra. Si la persona pide "
+        "fichas, son piezas planas y chicas.",
+        _CABE),
 }
 
 
@@ -146,6 +210,7 @@ def tipo_en_palabras(tipo):
         ls.append("Vive a la intemperie: que el agua corra y no se junte (tablillas separadas o agujeros de desagüe).")
     if tipo in SE_PARA:
         ls.append(SE_PARA[tipo])
+    ls += DICE_TIPO.get(tipo, ())
     return ls
 
 # Cómo se leía «categoria» en el formato 1. Lo que no se puede saber queda en «mueble» o «decoracion»: no se inventa un tipo.
@@ -251,7 +316,7 @@ ESTILOS = {
                  "en": "Free curves, like a river stone: no straight side where a curve can go."},
     },
     "parametrico": {
-        "radio": (3.0, 15.0), "forma": "costillas", "peso": "liviano", "patas": "costillas que llegan al suelo", "canto": "vivo",
+        "radio": (3.0, 15.0), "forma": "costillas", "peso": "liviano", "patas": "las mismas costillas, sin piezas aparte", "canto": "vivo",
         "materiales": ("terciado", "mdf", "acrilico"), "junta": True,
         "dice": {"es": "El volumen se arma con costillas que se cruzan en rejilla: se ve a través, y el perfil de las costillas dibuja la forma.",
                  "en": "The volume is built from ribs that cross in a grid: you can see through it, and the profile of the ribs draws the shape."},
@@ -278,10 +343,11 @@ FORMAS_ESTILO = {
     "vivas": "esquinas vivas, sin redondear",
     "chaflan": "esquinas cortadas en diagonal (chaflán), no redondas",
     "escalon": "esquinas en escalones, siempre simétricas",
-    "circulos": "solo círculos, medios círculos y rectas: lo que puede ser redondo es un círculo entero, y lo recto queda con la esquina viva",
+    "circulos": "solo círculos, medios círculos y rectas (lo que puede ser redondo es un círculo entero, y lo recto queda con la esquina viva)",
     "libre": "curvas libres y continuas en todo borde que queda a la vista, sin esquinas marcadas",
-    "costillas": "el volumen se arma con costillas planas y paralelas, cruzadas en ángulo recto con otras (en rejilla) y con aire entre ellas; el perfil de las costillas dibuja la forma",
-    "sin-puntas": "todo redondeado: ninguna punta ni esquina viva en ninguna pieza, tampoco en las aberturas",
+    "costillas": ("el volumen se arma con costillas planas y paralelas, cruzadas en ángulo recto con otras (en rejilla) y con aire "
+                  "entre ellas, y el perfil de las costillas dibuja la forma"),
+    "sin-puntas": "todo redondeado, sin ninguna punta ni esquina viva en ninguna pieza, tampoco en las aberturas",
     "angulos": "ángulos marcados y biseles grandes (diagonales), sin curvas",
 }
 PESOS_ESTILO = {
@@ -381,6 +447,24 @@ MOTIVOS = {
 MODOS_ADORNO = ("calado", "grabado")
 ADORNO = {"tamano": (6.0, 800.0), "giro": (-360.0, 360.0), "profundidad": (0.2, 5.0)}
 MAX_ADORNOS = 60
+
+# Los componentes comprados: lo que el proyecto lleva y se compra hecho (un botón, un ventilador, un parlante). La receta dice
+# cuál y dónde va su centro; el recorte lo dibuja ui/motor/adornos.js con estas medidas, y se corta como un calado. Cada
+# medida salió de la hoja de datos del fabricante (AGENTS.md, «Componentes comprados», dice de cuál y qué quedó fuera): un
+# componente sin una medida comprobada no entra a esta lista.
+#   recorte: el diámetro del agujero, en mm.
+#   caras: si el recorte es un círculo cortado por cuatro lados rectos, la distancia entre dos lados opuestos.
+#   tablero: el tablero más grueso en que el componente se sujeta.
+#   dice: lo que es, para el pedido.
+COMPONENTES = {
+    "boton-30": {"recorte": 30.0, "tablero": TABLERO_BOTON, "dice": "un botón arcade de 30 mm"},
+    "boton-24": {"recorte": 24.0, "tablero": TABLERO_BOTON, "dice": "un botón arcade de 24 mm"},
+    "ventilador-80": {"recorte": 90.0, "caras": 78.5, "dice": "un ventilador de 80 mm"},
+    "ventilador-120": {"recorte": 126.0, "caras": 117.0, "dice": "un ventilador de 120 mm"},
+    "parlante-visaton-fr10": {"recorte": 100.0, "dice": "un parlante Visaton FR 10, de 10 cm"},
+    "parlante-visaton-frs8": {"recorte": 73.0, "dice": "un parlante Visaton FRS 8, de 8 cm"},
+}
+MAX_COMPONENTES = 40
 
 # Comandos de contorno y cuántos números lleva cada uno. Es el subconjunto de SVG que la fresa sabe seguir.
 COMANDOS = {"M": 2, "L": 2, "C": 6, "Q": 4, "A": 7, "Z": 0}
@@ -487,7 +571,7 @@ def _pieza(p, donde, e, vistos):
         e.append(f"{donde}: no es un objeto")
         return
     for k in p:
-        if k not in {"id", "cantidad", "material", "contorno", "huecos", "operaciones", "adornos"}:
+        if k not in {"id", "cantidad", "material", "contorno", "huecos", "operaciones", "adornos", "componentes"}:
             e.append(f"{donde}: campo desconocido: {k}")
     pid = p.get("id")
     if not isinstance(pid, str) or not re.fullmatch(ID, pid) or len(pid) > 60:
@@ -519,6 +603,27 @@ def _pieza(p, donde, e, vistos):
         else:
             for i, a in enumerate(ad):
                 _adorno(a, f"{donde} → adorno {i}", e)
+    cs = p.get("componentes")
+    if cs is not None:
+        if not isinstance(cs, list) or len(cs) > MAX_COMPONENTES:
+            e.append(f"{donde}: componentes")
+        else:
+            for i, c in enumerate(cs):
+                _componente(c, f"{donde} → componente {i}", e)
+
+
+def _componente(c, donde, e):
+    """Un componente comprado: cuál es y dónde va su centro. Aquí no hay ninguna medida: el recorte lo dibuja el motor."""
+    if not isinstance(c, dict):
+        e.append(f"{donde}: no es un objeto")
+        return
+    for k in c:
+        if k not in {"componente", "x", "y"}:
+            e.append(f"{donde}: campo desconocido: {k}")
+    if not isinstance(c.get("componente"), str) or c["componente"] not in COMPONENTES:
+        e.append(f"{donde}: componente")
+    if not _numero(c.get("x"), MM) or not _numero(c.get("y"), MM):
+        e.append(f"{donde}: posición")
 
 
 def _adorno(a, donde, e):
@@ -979,6 +1084,13 @@ def contrato():
                "giro": grados (opcional), "n": cuántos pétalos, puntas o rayos (opcional; {_motivos_con_n()})}}.
              Para una forma que no está en la lista: {{"motivo": "libre", "modo": …, "contorno": comandos como los de un hueco}}.
              Un adorno no lleva «fresa» ni operaciones: las pone la app.
+    componentes: opcional, hasta {MAX_COMPONENTES}. Lo que la pieza lleva y se compra hecho. Tú dices cuál y dónde; el recorte
+             lo dibuja la app con la medida del fabricante. Cada uno: {{"componente": id, "x" e "y": el centro del recorte, en
+             las coordenadas del contorno de la pieza}}. Los que hay:
+{_componentes_en_palabras()}
+             No dibujes ese recorte como hueco ni como adorno, y no le pongas operaciones. Un recorte sigue las reglas de un
+             adorno calado. Los agujeros de sus tornillos no van en la receta: los hace la persona con taladro. Para un
+             componente que no está en la lista, deja una abertura (un hueco) con la medida que diga la persona.
   ensamble: dónde va cada copia de cada pieza, una entrada por copia (si cantidad es 2, van copia 0 y 1).
             {{"pieza": id, "copia": 0, "pos": [x, y, z] en mm, "rot": [x, y, z] en grados,
               "explota": [x, y, z] en mm: hacia dónde se separa en la vista explosionada}}.
@@ -1046,6 +1158,17 @@ def _estilos_en_palabras():
     for id, p in sorted(ESTILOS.items()):
         ls.append(f"    - {id}: {estilo_en_palabras(id)}; en {', '.join(p['materiales'])}. {p['dice']['es']}")
     return chr(10).join(ls)
+
+
+def _componentes_en_palabras():
+    """Cada componente comprado, con su recorte y sus números, como va al pedido."""
+    ls = []
+    for k, c in COMPONENTES.items():
+        forma = (f"un círculo de {_corto(c['recorte'])} mm cortado por cuatro lados rectos, a {_corto(c['caras'])} mm entre lados opuestos"
+                 if "caras" in c else f"un agujero redondo de {_corto(c['recorte'])} mm")
+        tablero = f" Se sujeta en un tablero de {_corto(c['tablero'])} mm o menos." if "tablero" in c else ""
+        ls.append(f"               {k}: {c['dice']}. Su recorte es {forma}.{tablero}")
+    return "\n".join(ls)
 
 
 def _corto(x):

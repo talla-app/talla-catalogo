@@ -40,6 +40,66 @@
   //: tablero aguante el peso con su calado lo calcula ui/motor/resiste.js.
   Ad.TOPE = 0.6;
 
+  /* ---------- Los componentes comprados ---------- */
+
+  //: Lo que una pieza lleva y se compra hecho: un botón, un ventilador, un parlante. La receta dice cuál y dónde va su centro
+  //: (`piezas[i].componentes`: {componente, x, y}); el recorte lo dibuja este motor, y desde ahí es un calado más: se revisa,
+  //: se corta y se dibuja igual. Las mismas medidas de COMPONENTES en bin/receta_formato.py, que salieron de la hoja de
+  //: datos del fabricante (AGENTS.md, «Componentes comprados»). `recorte`: el diámetro del agujero. `caras`: el recorte es
+  //: un círculo cortado por cuatro lados rectos, a esa distancia entre lados opuestos. `tablero`: el tablero más grueso en
+  //: que el componente se sujeta.
+  Ad.COMPONENTES = {
+    "boton-30": { recorte: 30, tablero: 5 },
+    "boton-24": { recorte: 24, tablero: 5 },
+    "ventilador-80": { recorte: 90, caras: 78.5 },
+    "ventilador-120": { recorte: 126, caras: 117 },
+    "parlante-visaton-fr10": { recorte: 100 },
+    "parlante-visaton-frs8": { recorte: 73 },
+  };
+  //: Con cuántos lados se dibuja un recorte redondo. Las puntas del polígono van sobre el círculo: con 96 lados, el agujero
+  //: de un botón de 30 mm queda a lo más 0,02 mm más angosto que su medida, y el fabricante da ±0,1.
+  Ad.LADOS = 96;
+  //: Lo que se le perdona a la separación de un recorte, en mm: sus puntos van redondeados a la milésima, y dos botones de
+  //: 30 mm a 36 mm entre centros dejan justo los 6 mm que se piden.
+  Ad.JUSTO = 0.01;
+  //: Cada cuántos grados va un punto en el arco de un recorte de lados rectos.
+  Ad.ARCO = 3;
+  /** Los puntos del recorte de un componente con su centro en (x, y), antihorarios. [] si no se conoce. */
+  Ad.recorte = function (id, x, y) {
+    const c = Object.prototype.hasOwnProperty.call(Ad.COMPONENTES, id) ? Ad.COMPONENTES[id] : null;
+    if (!c || !Number.isFinite(x) || !Number.isFinite(y)) return [];
+    const R = c.recorte / 2, p = [];
+    if (!c.caras) {
+      for (let i = 0; i < Ad.LADOS; i++) { const t = (2 * Math.PI * i) / Ad.LADOS; p.push([x + R * Math.cos(t), y + R * Math.sin(t)]); }
+      return p;
+    }
+    // Un círculo cortado por cuatro lados rectos: cada arco va de la punta de un lado a la punta del siguiente.
+    const t0 = Math.acos(c.caras / 2 / R), abre = Math.PI / 2 - 2 * t0, n = Math.max(2, Math.ceil((abre * 180) / Math.PI / Ad.ARCO));
+    for (let k = 0; k < 4; k++) {
+      for (let i = 0; i <= n; i++) { const t = (k * Math.PI) / 2 + t0 + (abre * i) / n; p.push([x + R * Math.cos(t), y + R * Math.sin(t)]); }
+    }
+    return p;
+  };
+  const SIN = Object.freeze([]), juntos = new WeakMap();
+  /**
+   * Los adornos de una pieza y, después, el recorte de cada componente comprado, escrito como un adorno calado de forma
+   * libre con su `componente`. Los adornos conservan su número. La misma lista mientras la pieza no cambie.
+   */
+  Ad.de = function (pieza) {
+    const a = pieza && Array.isArray(pieza.adornos) ? pieza.adornos : SIN;
+    const c = pieza && Array.isArray(pieza.componentes) ? pieza.componentes : SIN;
+    if (!c.length) return a;
+    const ya = juntos.get(c);
+    if (ya && ya.a === a) return ya.todos;
+    const todos = [...a];
+    for (const x of c) {
+      const pts = x && typeof x === "object" ? Ad.recorte(x.componente, x.x, x.y) : [];
+      if (pts.length) todos.push({ motivo: "libre", modo: "calado", contorno: Ad.comandos(pts), componente: x.componente });
+    }
+    juntos.set(c, { a, todos });
+    return todos;
+  };
+
   /* ---------- Los motivos ---------- */
   // Cada uno devuelve su forma en un círculo de radio 1 con centro en el origen. `n`: [mínimo, máximo, de fábrica].
 
@@ -130,16 +190,17 @@
 
   const contornos = new WeakMap();
   function deLaPieza(pieza) {
-    if (!pieza || !Array.isArray(pieza.adornos)) return { calados: [], grabados: [] };
-    if (contornos.has(pieza.adornos)) return contornos.get(pieza.adornos);
+    const lista = Ad.de(pieza);
+    if (!lista.length) return { calados: [], grabados: [] };
+    if (contornos.has(lista)) return contornos.get(lista);
     const r = { calados: [], grabados: [] };
-    for (const a of pieza.adornos) {
+    for (const a of lista) {
       const p = Ad.puntos(a);
       if (!p.length) continue;
       if (a.modo === "calado") r.calados.push(Ad.comandos(p));
       else if (a.modo === "grabado") r.grabados.push({ contorno: Ad.comandos(p), profundidad: num(a.profundidad) ? a.profundidad : Ad.GRABADO });
     }
-    contornos.set(pieza.adornos, r);
+    contornos.set(lista, r);
     return r;
   }
   /** Los calados de una pieza, como contornos: atraviesan, así que para el dibujo y el 3D son huecos. */
@@ -293,7 +354,7 @@
    * Se barre la pieza en los dos sentidos y en cada corte se suma lo calado.
    */
   Ad.quita = function (pieza) {
-    const calados = (pieza && Array.isArray(pieza.adornos) ? pieza.adornos : []).filter((a) => a && a.modo === "calado")
+    const calados = Ad.de(pieza).filter((a) => a && a.modo === "calado")
       .map((a) => Ad.puntos(a)).filter((f) => f.length);
     if (!calados.length) return 0;
     const c = G.caja(G.leerContorno(pieza.contorno));
@@ -319,12 +380,15 @@
     return peor;
   };
 
-  const malo = (frase, valores) => ({ frase, valores: valores || {}, gravedad: "bloquea" });
+  const malo = (frase, valores, gravedad) => ({ frase, valores: valores || {}, gravedad: gravedad || "bloquea" });
   const mm = (x) => Math.round(x * 10) / 10;
 
   /**
    * Lista de problemas de los adornos de una receta (vacía si se pueden hacer). Cada uno es {frase, valores, gravedad}, y
    * todos bloquean: un adorno mal puesto rompe la pieza o deja algo suelto bajo la fresa. Nunca lanza.
+   * El recorte de un componente comprado se revisa igual que un calado, y se nombra con su número y su componente. Lo único
+   * que avisa y no bloquea es un componente en un tablero más grueso que el que lo sujeta: el corte sale bien, y la persona
+   * puede rebajar el tablero por detrás.
    * `solo`: el id de una pieza, para revisar solo esa.
    */
   Ad.revisar = function (receta, solo) {
@@ -332,8 +396,13 @@
     try {
       if (!receta || !Array.isArray(receta.piezas)) return e;
       for (const p of receta.piezas) {
-        if (!p || !Array.isArray(p.adornos) || !p.adornos.length || (solo && p.id !== solo)) continue;
+        const lista = p ? Ad.de(p) : SIN;
+        if (!lista.length || (solo && p.id !== solo)) continue;
         const pieza = p.id;
+        const nombre = (k) => (lista[k].componente ? `${k + 1} (${lista[k].componente})` : k + 1);
+        // Lo que tiene que quedar alrededor: el margen de siempre, con la holgura de redondeo de un recorte.
+        const margen = (x, y) => Ad.MARGEN - (x.componente || (y && y.componente) ? Ad.JUSTO : 0);
+        const gruesos = new Set();
         // El material y el grueso de esta pieza: con varios materiales, no es siempre el de arriba de la receta.
         const md = G.materialDe(receta, p), grueso = md.grueso || 0;
         const borde = G.leerContorno(p.contorno);
@@ -344,14 +413,20 @@
           for (const q of (o && Array.isArray(o.puntos) ? o.puntos : [])) rutas.push({ pts: [q], r: diametroDe(o.fresa) / 2 });
         }
         const fresa = Ad.fresaDe(p) || 6;
-        const formas = p.adornos.map((a) => Ad.puntos(a));
+        const formas = lista.map((a) => Ad.puntos(a));
         const quita = Ad.quita(p);
         if (quita > Ad.TOPE + 0.005) {
           e.push(malo("{pieza}: los calados se llevan el {pct}% de la pieza de lado a lado y queda un marco que se quiebra. Lo más que aguanta es {tope}%",
             { pieza, pct: Math.round(quita * 100), tope: Math.round(Ad.TOPE * 100) }));
         }
-        for (let i = 0; i < p.adornos.length; i++) {
-          const a = p.adornos[i], f = formas[i], n = i + 1;
+        for (let i = 0; i < lista.length; i++) {
+          const a = lista[i], f = formas[i], n = nombre(i);
+          const tablero = a.componente ? Ad.COMPONENTES[a.componente].tablero : 0;
+          if (tablero && grueso > tablero + 0.01 && !gruesos.has(a.componente)) {
+            gruesos.add(a.componente);
+            e.push(malo("{pieza}: lleva {componente}, que se sujeta en un tablero de hasta {max} mm, y este mide {grueso}. Usa una placa más delgada, o rebaja el tablero por detrás, a mano, alrededor de cada uno",
+              { pieza, componente: a.componente, max: tablero, grueso: mm(grueso) }, "aviso"));
+          }
           if (!f.length || Math.abs(G.area(f)) < 1) { e.push(malo("{pieza}: el adorno {n} no encierra nada", { pieza, n })); continue; }
           if (a.motivo === "libre" && seCruza(f)) { e.push(malo("{pieza}: el dibujo del adorno {n} se cruza consigo mismo", { pieza, n })); continue; }
           // Dentro de la pieza, y con material hasta el borde.
@@ -360,13 +435,13 @@
             continue;
           }
           const alBorde = G.separacion(f, borde);
-          if (alBorde < Ad.MARGEN) {
+          if (alBorde < margen(a)) {
             e.push(malo("{pieza}: el adorno {n} queda a {hay} mm del borde y necesita {pide}: ahí la pieza se quiebra",
               { pieza, n, hay: mm(alBorde), pide: Ad.MARGEN }));
           }
           // Lejos de los huecos, que son encajes: ahí va a entrar otra pieza.
           for (const h of huecos) {
-            if (G.separacion(f, h) < Ad.MARGEN || G.dentro(h[0], f) || G.dentro(f[0], h)) {
+            if (G.separacion(f, h) < margen(a) || G.dentro(h[0], f) || G.dentro(f[0], h)) {
               e.push(malo("{pieza}: el adorno {n} toca un encaje: ahí va otra pieza", { pieza, n }));
               break;
             }
@@ -380,19 +455,19 @@
           }
           // Entre adornos: un calado necesita material alrededor, y nada puede quedar suelto adentro.
           for (let j = 0; j < i; j++) {
-            const o = p.adornos[j], g = formas[j];
+            const o = lista[j], g = formas[j];
             if (!g.length) continue;
             const unoCala = a.modo === "calado" || o.modo === "calado";
             const adentro = G.dentro(f[0], g) || G.dentro(g[0], f);
             const aire = G.separacion(f, g);
             if (adentro && aire > 0.01 && unoCala) {
               const afuera = G.dentro(f[0], g) ? o : a;
-              if (afuera.modo === "calado") e.push(malo("{pieza}: el adorno {a} queda adentro de un calado: se cae al cortarlo", { pieza, a: G.dentro(f[0], g) ? n : j + 1 }));
-              else if (aire < Ad.MARGEN) e.push(malo("{pieza}: los adornos {a} y {b} quedan muy juntos: dejan menos de {pide} mm de material", { pieza, a: j + 1, b: n, pide: Ad.MARGEN }));
-            } else if (aire < (unoCala ? Ad.MARGEN : 1)) {
+              if (afuera.modo === "calado") e.push(malo("{pieza}: el adorno {a} queda adentro de un calado: se cae al cortarlo", { pieza, a: G.dentro(f[0], g) ? n : nombre(j) }));
+              else if (aire < margen(a, o)) e.push(malo("{pieza}: los adornos {a} y {b} quedan muy juntos: dejan menos de {pide} mm de material", { pieza, a: nombre(j), b: n, pide: Ad.MARGEN }));
+            } else if (aire < (unoCala ? margen(a, o) : 1)) {
               e.push(malo(aire < 0.01 ? "{pieza}: los adornos {a} y {b} se pisan"
                 : "{pieza}: los adornos {a} y {b} quedan muy juntos: dejan menos de {pide} mm de material",
-                { pieza, a: j + 1, b: n, pide: unoCala ? Ad.MARGEN : 1 }));
+                { pieza, a: nombre(j), b: n, pide: unoCala ? Ad.MARGEN : 1 }));
             }
           }
           if (a.modo === "calado" && a.motivo !== "libre") {
@@ -438,11 +513,12 @@
    */
   Ad.operaciones = function (pieza, receta) {
     const ops = [];
-    if (!pieza || !Array.isArray(pieza.adornos) || !pieza.adornos.length) return ops;
+    const lista = pieza ? Ad.de(pieza) : SIN;
+    if (!lista.length) return ops;
     const F = globalThis.TallaFresas;
     const md = G.materialDe(receta, pieza), material = md.tipo, grueso = md.grueso || 0;
     const corta = (pieza.operaciones || []).find((x) => x && x.tipo === "contorno");
-    pieza.adornos.forEach((a, i) => {
+    lista.forEach((a, i) => {
       const p = Ad.puntos(a);
       if (!p.length) return;
       const ruta = [...p, p[0]].map((q) => [red(q[0]), red(q[1])]);
@@ -487,7 +563,7 @@
         for (const q of (o && Array.isArray(o.puntos) ? o.puntos : [])) rutas.push({ pts: [q], r: diametroDe(o.fresa) / 2 });
       }
       // Los adornos que la pieza ya lleva también ocupan lugar: el siguiente se reparte en lo que queda.
-      const ya = (Array.isArray(pieza.adornos) ? pieza.adornos : []).map((a) => Ad.puntos(a)).filter((f) => f.length);
+      const ya = Ad.de(pieza).map((a) => Ad.puntos(a)).filter((f) => f.length);
       const N = 64, paso = Math.max(c.ancho, c.alto) / N;
       const nx = Math.max(1, Math.floor(c.ancho / paso)), ny = Math.max(1, Math.floor(c.alto / paso));
       const aire = Ad.MARGEN + paso * 0.75;                 // la celda entera, no solo su centro, queda a más del margen
