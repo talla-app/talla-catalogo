@@ -70,6 +70,8 @@ RECETA = ("El proyecto del paquete no pasa la revisión del formato. Ábrelo en 
 FOTO = "La foto del paquete no pasa la revisión. Arma el paquete de nuevo desde la app, con otra foto si hace falta."
 CUENTA = "No pude leer la cuenta de GitHub de quien envía."
 SIN_NOMBRE = "Ya hay demasiados proyectos con ese mismo nombre. Cámbiale el nombre al tuyo y publícalo de nuevo."
+# La misma frase que da Talla al publicar: guardar de nuevo no la arregla, y la frase de RECETA diría que sí.
+REPLICA = proyecto_formato.REPLICA
 
 
 class Rechazo(Exception):
@@ -191,6 +193,8 @@ def recibir(raiz, crudo, autor):
     receta["autor"] = autor
     ident, categoria = receta["id"], receta.get("categoria")
     foto = {"formato": foto_formato.FORMATO, "id": ident, "jpeg": base64.b64encode(p["miniatura"]).decode("ascii")}
+    if "replica" in receta:
+        raise Rechazo(REPLICA)
     if proyecto_formato.validar(receta) or categoria not in proyecto_formato.CATEGORIAS:
         raise Rechazo(RECETA)
     if foto_formato.validar(foto):

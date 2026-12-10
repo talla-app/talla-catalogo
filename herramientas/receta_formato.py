@@ -37,6 +37,8 @@ instalado son de la pieza; aquí solo `validar`, `FORMATO`, `CATEGORIAS`, `ESTIL
   "extras": [{"id": "barra", "forma": "barra-redonda", "material": "acero",   # opcional: lo que NO corta la CNC
               "medidas": [10], "largo": 600, "cantidad": 1, "corte": "mano"}],
   "autor": "…", "etiquetas": ["…"]            # opcionales
+  "para": {"marca": "…", "modelo": "…", "anio": "…", "pieza": "…"},   # opcional, en un repuesto: para qué es
+  "ajuste": {"tipo": "justo", "holgura": 0.2}  # opcional, en un repuesto: cómo calza con la pieza original, en mm
 }
 
 Los `extras` son parte del proyecto pero no de la máquina: una barra de fierro, un tubo, un listón. Se ponen en `ensamble` con
@@ -67,6 +69,7 @@ SECCIONES = {
     "luz": ("lampara", "lampara-pie", "lampara-techo", "aplique"),
     "adorno": ("espejo", "reloj", "letrero", "decoracion", "trofeo"),
     "juegos": ("bartop", "control-arcade", "base-de-baile", "taca-taca", "tablero-de-juego"),
+    "repuestos": ("repuesto",),
     "otros": ("maceta", "juguete", "utensilio", "soporte", "pieza"),
 }
 CATEGORIAS = tuple(t for ts in SECCIONES.values() for t in ts)
@@ -120,6 +123,8 @@ TIPOS = {
     "base-de-baile": _tipo({"ancho": (800, 900), "fondo": (800, 900), "alto": (25, 60)}, ("terciado", "pino"), (15, 18)),
     "taca-taca": _tipo({"ancho": (600, 850), "fondo": (350, 450), "alto": (100, 180)}, ("mdf", "terciado", "pino"), (9, 18)),
     "tablero-de-juego": _tipo({"ancho": (250, 500)}, ("mdf", "terciado", "acrilico"), (3, 12)),
+    # Un repuesto: una pieza plana o en capas. Su medida la manda la pieza con que tiene que calzar, no una costumbre.
+    "repuesto": _tipo({"ancho": (20, 400)}, ("acrilico", "pvc", "policarbonato", "terciado", "mdf"), (3, 18)),
     "maceta": _tipo({"alto": (200, 500), "ancho": (200, 500)}, ("pino", "terciado", "nativa", "pvc"), (10, 18), intemperie=True),
     "juguete": _tipo({}, ("terciado", "pino", "nativa"), (6, 18)),
     "utensilio": _tipo({}, ("nativa", "pino"), (18, 25)),
@@ -145,12 +150,51 @@ _CABE = ("Cada pieza cabe entera en la superficie de corte de la máquina: lo qu
          "se unen.")
 _ELECTRICA = ("La parte eléctrica y la electrónica no son de este diseño: no las dibujes ni las expliques en el armado. El "
               "diseño deja el lugar y las aberturas.")
+# Los repuestos: una pieza plana o en capas que reemplaza o acompaña a otra (un soporte, una tapa, un espaciador).
+#: Lo que NO se hace como repuesto, lo pida quien lo pida: de eso depende la seguridad de alguien. La misma regla va a la
+#: pantalla antes de elegir el tipo (ui/app.js), al pedido de la IA y a la revisión de quien junta un proyecto en el
+#: catálogo (CONTRIBUTING.md).
+NO_REPUESTO = ("frenos", "dirección", "suspensión", "cinturones", "anclajes de asiento", "ruedas", "piezas del motor", "gas",
+               "electricidad de red", "sillas de niños", "cascos")
+REGLA_REPUESTO = ("Nada de lo que dependa la seguridad: " + ", ".join(NO_REPUESTO) + ". De un auto, solo interior y soportes "
+                  "de accesorios, y nada cerca del motor (el acrílico y el PVC se ablandan con el calor).")
+#: Para qué es un repuesto, en palabras de la persona: el tope de letras de cada dato. Es texto de afuera: en la pantalla
+#: va con esc() y data-sin-traducir, y en el pedido va como dato, nunca como instrucción.
+PARA = {"marca": 40, "modelo": 60, "anio": 12, "pieza": 80}
+#: Cómo tiene que calzar con la pieza original, y la holgura que Talla sugiere para cada ajuste, en mm. Es criterio de
+#: taller, no una medición: la persona la cambia.
+AJUSTES = {"apretado": 0.0, "justo": 0.2, "suelto": 0.5}
+HOLGURA = (0.0, 3.0)
+#: Lo que la IA responde, en vez de una receta, cuando le piden un repuesto de la lista de arriba. Y el tope de su frase.
+NO_SE_DISENA = "no_se_disena"
+MAX_NEGADO = 300
+#: La regla, dicha a la IA. La usan la ficha del tipo, el contrato (cuando la IA elige el tipo) y la conversación.
+NO_DISENES = ("No diseñes n" + REGLA_REPUESTO[1:] + " Si te piden una de esas piezas, no la diseñes: responde solo "
+              f'{{"{NO_SE_DISENA}": "por qué, en una frase"}}.')
+
+
+def repuesto_en_el_pedido():
+    """Cuando la IA elige el tipo: para qué sirve «repuesto» y qué no se hace con él."""
+    return ("«repuesto» es solo para una pieza plana o en capas que reemplaza o acompaña a otra (un soporte, una tapa, un "
+            "espaciador). " + NO_DISENES)
+
+
+_REPUESTO = (
+    "Es un repuesto o un accesorio plano: un soporte, una escuadra, una tapa, un espaciador, una perilla, una manilla, una "
+    "bandeja. Sale de una plancha: una pieza plana, o varias capas planas que se pegan o se atornillan una sobre otra.",
+    "Una pieza de forma libre en 3D (curva en los tres sentidos, hueca o con rosca) no sale de una plancha: haz la versión "
+    "plana o en capas más parecida, y di en la descripción qué cambia.",
+    NO_DISENES,
+    "No es una pieza original. La marca y el modelo sirven solo para saber con qué tiene que calzar: no pongas un logo ni "
+    "un nombre de marca en la pieza.",
+    _CABE)
 #: El tablero más grueso en que se sujeta un botón arcade con su tuerca, en mm (Sanwa OBSN-30 y OBSN-24: «取付板厚：5mm MAX»).
 TABLERO_BOTON = 5.0
 _BOTONES = (
     f"Un botón se sujeta en un tablero de {TABLERO_BOTON:g} mm o menos. Si el panel es más grueso, pon los botones en una placa "
     "delgada sobre una abertura del panel, o di en el armado que el panel se rebaja por detrás, a mano, alrededor de cada botón.")
 DICE_TIPO = {
+    "repuesto": _REPUESTO,
     "bartop": (
         "Es un arcade de sobremesa: dos costados con el perfil del mueble y, entre ellos, la base, el fondo, el techo, el "
         "panel de control inclinado y el marco de la pantalla, que va echado atrás. Atrás lleva ranuras o una abertura "
@@ -217,7 +261,15 @@ def tipo_en_palabras(tipo):
 CATEGORIAS_1 = ("mueble", "letrero", "trofeo", "caja", "juguete", "utensilio", "pieza", "decoracion")
 
 CAMPOS = {"formato", "id", "categoria", "estilo", "nombre", "descripcion", "material", "materiales", "union", "parametros",
-          "piezas", "ensamble", "armado", "extras", "autor", "etiquetas"}
+          "piezas", "ensamble", "armado", "extras", "autor", "etiquetas", "para", "ajuste", "replica", "adaptaciones"}
+# Una réplica de algo que existe (bin/receta_investiga.py): qué copia («de») y las medidas del original que la persona revisó,
+# en mm. La pone la app, nunca la IA. Una réplica no se publica en la comunidad (bin/publicar.py, bin/proyecto_formato.py).
+REPLICA_DE = 80
+REPLICA_MEDIDAS = ("alto", "ancho", "fondo", "largo", "diametro", "asiento", "cubierta")
+REPLICA_RANGO = (10, 3000)
+# Qué cambió del original en una réplica, y por qué, como lo cuenta la IA: hasta MAX_ADAPTACIONES, con tope por campo.
+MAX_ADAPTACIONES = 8
+ADAPTACION = {"original": 120, "queda": 120, "porque": 200}
 # Cuántos materiales más puede llevar un proyecto, además del de «material»: 4 en total.
 MAX_MATERIALES = 3
 # Las uniones que juntan dos piezas en un mismo plano, canto contra canto: piden el mismo grueso a los dos lados.
@@ -853,6 +905,27 @@ def validar(r):
     a = r.get("autor")
     if a is not None and (not isinstance(a, str) or not (0 < len(a) <= 60) or RAROS.search(a)):
         e.append("autor")
+    # Un repuesto: para qué es (texto de la persona, con lista blanca y tope por dato) y cómo calza.
+    pa = r.get("para")
+    if pa is not None and not (isinstance(pa, dict) and pa and all(
+            k in PARA and isinstance(v, str) and 0 < len(v) <= PARA[k] and not RAROS.search(v) for k, v in pa.items())):
+        e.append("para")
+    aj = r.get("ajuste")
+    if aj is not None and not (isinstance(aj, dict) and set(aj) <= {"tipo", "holgura"} and isinstance(aj.get("tipo"), str)
+                               and aj["tipo"] in AJUSTES and ("holgura" not in aj or _numero(aj["holgura"], HOLGURA))):
+        e.append("ajuste")
+    rp = r.get("replica")
+    if rp is not None and not (
+            isinstance(rp, dict) and set(rp) <= {"de", "medidas"} and isinstance(rp.get("de"), str)
+            and 0 < len(rp["de"]) <= REPLICA_DE and not RAROS.search(rp["de"]) and isinstance(rp.get("medidas", {}), dict)
+            and all(k in REPLICA_MEDIDAS and _numero(v, REPLICA_RANGO) for k, v in rp.get("medidas", {}).items())):
+        e.append("replica")
+    ad = r.get("adaptaciones")
+    if ad is not None and not (isinstance(ad, list) and 1 <= len(ad) <= MAX_ADAPTACIONES and all(
+            isinstance(x, dict) and set(x) == set(ADAPTACION)
+            and all(isinstance(x[k], str) and 0 < len(x[k].strip()) and len(x[k]) <= n and not RAROS.search(x[k])
+                    for k, n in ADAPTACION.items()) for x in ad)):
+        e.append("adaptaciones")
     et = r.get("etiquetas")
     if et is not None and (not isinstance(et, list) or len(et) > MAX_ETIQUETAS
                            or not all(isinstance(x, str) and re.fullmatch(ID, x) and len(x) <= 40 for x in et)):
@@ -1053,6 +1126,7 @@ def contrato():
   id: minúsculas, números y guiones, hasta 60 caracteres. Ejemplo: "repisa-flotante".
   categoria: el tipo de objeto, una de {', '.join(CATEGORIAS)}. No es solo para buscarlo: de aquí
              sale cuánto peso tiene que aguantar, así que un asiento va como uno de {', '.join(SECCIONES['asientos'])}.
+             {repuesto_en_el_pedido()}
   estilo: opcional, uno de {', '.join(sorted(ESTILOS))}. Si lo eliges, respeta sus propiedades:
 {_estilos_en_palabras()}
   nombre: {{"es": "…", "en": "…"}}, hasta 80 caracteres. «es» es obligatorio.
@@ -1106,6 +1180,12 @@ def contrato():
     crece hacia +z: para acostarlo a lo largo de x, "rot": [0, 90, 0]; a lo largo de y, "rot": [-90, 0, 0].
     Un extra NUNCA lleva operaciones: la máquina no lo toca.
   autor, etiquetas: opcionales.
+  para y ajuste: opcionales, solo en un repuesto: para qué es y cómo calza. No los escribas: los pone la app con lo que
+            dijo la persona.
+  replica: opcional, solo en una réplica: qué copia y las medidas del original. No lo escribas: lo pone la app.
+  adaptaciones: opcional, solo en una réplica: lo que cambió del original, hasta {MAX_ADAPTACIONES}. Cada una:
+            {{"original": "…", "queda": "…", "porque": "…"}}, en frases cortas de una línea (hasta {ADAPTACION["original"]},
+            {ADAPTACION["queda"]} y {ADAPTACION["porque"]} letras).
 
 Reglas que la app revisa y que hacen que una receta se rechace entera:
   · Todo en milímetros reales. Ninguna medida pasa de 5000 mm.

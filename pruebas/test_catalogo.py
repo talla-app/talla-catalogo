@@ -350,6 +350,21 @@ class UnProyecto(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.join(self.raiz, "galeria")), ["README.md"])
         self.assertEqual(revisar.problemas(self.raiz), [])
 
+    def test_una_replica_no_entra_y_dice_por_que(self):
+        """Una réplica copia el diseño de otra persona o de una marca. Talla no la publica, y un paquete hecho a mano con una
+        tampoco entra: con la frase de Talla, no con la de «guárdalo de nuevo», que no la arregla."""
+        replica = la_receta(replica={"de": "Silla de prueba", "medidas": {"alto": 780}})
+        self.assertIn(proyecto_formato.REPLICA, proyecto_formato.validar({**replica, "autor": "ana-perez"}))
+        foto = la_foto()
+        hecho_a_mano = un_zip([("receta.json", json.dumps(replica)), ("foto.jpg", foto), ("miniatura.jpg", foto)])
+        antes = sorted(os.listdir(os.path.join(self.raiz, "proyectos")))
+        with self.assertRaises(recibir_proyecto.Rechazo) as e:
+            recibir_proyecto.recibir(self.raiz, hecho_a_mano, "ana-perez")
+        self.assertEqual(str(e.exception), recibir_proyecto.REPLICA)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.raiz, "proyectos"))), antes)
+        self.assertEqual(os.listdir(os.path.join(self.raiz, "fotos")), ["index.json"])
+        self.assertEqual(revisar.problemas(self.raiz), [])
+
     def test_una_cuenta_rara_no_entra(self):
         for cuenta in ("", "ana perez", "-ana", "ana-", "ana/../x", "dependabot[bot]", "a" * 40, None):
             with self.subTest(cuenta), self.assertRaises(recibir_proyecto.Rechazo):
@@ -568,7 +583,8 @@ class UnProyecto(unittest.TestCase):
 
     def test_los_motivos_son_de_una_linea(self):
         for motivo in (recibir_proyecto.SIN_PAQUETE, recibir_proyecto.VARIOS, recibir_proyecto.NO_BAJA, recibir_proyecto.NO_ES,
-                       recibir_proyecto.RECETA, recibir_proyecto.FOTO, recibir_proyecto.CUENTA, recibir_proyecto.SIN_NOMBRE):
+                       recibir_proyecto.RECETA, recibir_proyecto.FOTO, recibir_proyecto.CUENTA, recibir_proyecto.SIN_NOMBRE,
+                       recibir_proyecto.REPLICA):
             self.assertNotIn("\n", motivo)
             self.assertNotIn("@", motivo)
 

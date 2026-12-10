@@ -55,6 +55,7 @@
   "base-de-baile",
   "taca-taca",
   "tablero-de-juego",
+  "repuesto",
   "maceta",
   "juguete",
   "utensilio",
@@ -76,8 +77,8 @@
   "catalogo.py": "f61a3796c483c6ed2bc4e2506cd33630e934805619658b054454f9a3d394b425",
   "foto_formato.py": "414f845688cb24771ab991119f04612c5254bd751450ec81281b48251b751eca",
   "paquete.py": "92ff7bf807c12f99a6c811e2cc4edf785275c802f9d429ded7bd32a3791037a6",
-  "proyecto_formato.py": "bb5a093d49e274d0467c3d257cd116d0591962430d4075863cbca2240e734387",
-  "receta_formato.py": "8b7e0e64299c92407aa201d40a21ed771cf3b8b0d42bf888ae6e9616c262e33c"
+  "proyecto_formato.py": "0b708593ffd3f8114fe0ae9d9cae82e413be6de7af40e41198bf4dee5d4b17b7",
+  "receta_formato.py": "910feaba7e1b6487ced676e5d2a2ecfac8346eca263c65c989d845634155c538"
  },
  "copias_motor": {
   "adornos.js": "92e556d384403c2c1da3187f611bbadd9980298358598e504022eab8c62602b8",

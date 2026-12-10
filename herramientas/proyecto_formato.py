@@ -19,6 +19,8 @@ CAMPOS = receta_formato.CAMPOS
 RESUMEN = ("formato", "id", "categoria", "estilo", "nombre", "descripcion", "material", "materiales", "union", "autor")
 #: Lo que dice receta_formato.validar de un material que no usa ninguna pieza.
 SIN_PIEZAS = "ninguna pieza va en este material"
+#: Una réplica (el campo «replica» de la receta) copia el diseño de otra persona o de una marca: no entra al catálogo.
+REPLICA = "Es una réplica de un diseño de otra persona o marca: no se publica como tuyo."
 #: Un nombre de usuario de GitHub: letras, números y guiones, hasta 39.
 AUTOR = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?"
 
@@ -32,6 +34,8 @@ def validar(obj):
         p.append("formato")
     if not isinstance(obj.get("autor"), str) or not re.fullmatch(AUTOR, obj["autor"]):
         p.append("autor")
+    if "replica" in obj:
+        p.append(REPLICA)
     problemas = receta_formato.validar(obj)
     if set(obj) <= set(RESUMEN):
         # El resumen no trae piezas ni ensamble: de la receta se le exigen solo sus propios campos. Sin piezas, ningún
