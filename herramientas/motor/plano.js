@@ -57,7 +57,9 @@
       ancho: redondo(caja.ancho),
       alto: redondo(caja.alto),
       caja,
-      grueso: (receta.material || {}).grueso,
+      // El material de la pieza: con varios materiales, cada pieza tiene el suyo y su grueso.
+      material: G.materialDe(receta, pieza).tipo,
+      grueso: G.materialDe(receta, pieza).grueso,
       cantidad: pieza.cantidad,
       huecos,
       formas,

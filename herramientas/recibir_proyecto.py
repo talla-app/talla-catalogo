@@ -290,7 +290,12 @@ def pagina(receta):
               ("Unión", md(receta["union"])),
               ("Piezas", f"{cortes} por cortar, {len(piezas)} distintas"),
               ("Lo publicó", f"[@{receta['autor']}](https://github.com/{receta['autor']})")]
-    lineas = [f"# {md(_es(receta['nombre']))}", "", "![La foto de quien lo hizo](foto.jpg)", ""]
+    lineas = [f"# {md(_es(receta['nombre']))}", ""]
+    aviso = proyecto_formato.basado_en(receta)
+    if aviso:
+        # Lo que copia lo escribió la persona: va como texto, igual que el nombre.
+        lineas += [f"> {md(aviso)}", ""]
+    lineas += ["![La foto de quien lo hizo](foto.jpg)", ""]
     if _es(receta.get("descripcion")):
         lineas += [md(_es(receta["descripcion"])), ""]
     lineas += ["| | |", "|---|---|"] + [f"| {k} | {v} |" for k, v in filas] + [""]
@@ -335,6 +340,9 @@ def portada(recetas):
         lineas += [f'<a href="{r["id"]}/"><img src="{r["id"]}/foto.jpg" width="260" alt="{r["id"]}"></a>', "",
                    f"**[{md(_es(r['nombre']))}]({r['id']}/)** · {md(r['categoria'])}, {md(r['material']['tipo'])} de "
                    f"{r['material']['grueso']:g} mm · @{r['autor']}", ""]
+        aviso = proyecto_formato.basado_en(r)
+        if aviso:
+            lineas += [md(aviso), ""]
     return "\n".join(lineas).rstrip("\n") + "\n"
 
 

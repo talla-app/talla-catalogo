@@ -275,7 +275,9 @@ class UnProyecto(unittest.TestCase):
         recibir_proyecto.recibir(self.raiz, self.paquete(), "ana-perez")
         indice = json.loads(self.leer("proyectos", "index.json"))
         entrada = indice["proyectos"][0]
-        self.assertEqual(set(entrada), set(proyecto_formato.RESUMEN) | {"ruta", "sha256", "tamano"})
+        # «materiales» va solo en un proyecto de varios materiales, y «replica» solo en una réplica: el letrero de Ana es de
+        # un material y no copia nada.
+        self.assertEqual(set(entrada), set(proyecto_formato.RESUMEN) - {"materiales", "replica"} | {"ruta", "sha256", "tamano"})
         self.assertNotIn("piezas", entrada)
         self.assertEqual(entrada["ruta"], "proyectos/letrero/letrero-de-ana.json")
         de_la_app = {k: v for k, v in TALLA["proyectos"].items() if k != "campos"}
@@ -348,6 +350,45 @@ class UnProyecto(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.join(self.raiz, "fotos")), ["index.json"])
         self.assertEqual(os.listdir(os.path.join(self.raiz, "galeria")), ["README.md"])
         self.assertEqual(revisar.problemas(self.raiz), [])
+
+    def test_una_replica_entra_con_su_aviso(self):
+        """Una réplica copia algo que existe. Entra al catálogo, y la página, la portada y el índice dicen «Basado en…» con
+        lo que la persona escribió que copia. La app lee esa marca del índice, sin bajar la receta."""
+        replica = la_receta(replica={"de": "Silla de prueba", "medidas": {"alto": 780}})
+        self.assertEqual(proyecto_formato.validar({**replica, "autor": "ana-perez"}), [])
+        aviso = proyecto_formato.basado_en(replica)
+        self.assertEqual(aviso, "Basado en «Silla de prueba». No es el original.")
+        self.assertEqual(recibir_proyecto.recibir(self.raiz, self.paquete(replica), "ana-perez"), "letrero-de-ana")
+        self.assertEqual(revisar.problemas(self.raiz), [])
+        guardada = json.loads(self.leer("proyectos", "letrero", "letrero-de-ana.json"))
+        self.assertEqual(guardada["replica"], replica["replica"])
+        self.assertIn(f"> {aviso}\n", self.leer("galeria", "letrero-de-ana", "README.md").decode("utf-8"))
+        self.assertIn(f"\n{aviso}\n", self.leer("galeria", "README.md").decode("utf-8"))
+        indice = json.loads(self.leer("proyectos", "index.json"))
+        entrada = indice["proyectos"][0]
+        self.assertEqual(entrada["replica"], replica["replica"])
+        self.assertEqual(proyecto_formato.basado_en(entrada), aviso)
+        t = catalogo.armar_tipo("proyectos", {k: v for k, v in TALLA["proyectos"].items() if k != "campos"})
+        self.assertEqual([x.get("replica") for x in catalogo.validar_indice(t, indice)], [replica["replica"]])
+
+    def test_lo_que_copia_una_replica_no_hace_nada_en_la_pagina(self):
+        """Lo que copia lo escribió la persona: en la página y en la portada son letras, como el nombre."""
+        raro = "[Silla](https://ejemplo.invalid) de @alguien *ya* #1 www.ejemplo.invalid | a"
+        replica = la_receta(replica={"de": raro})
+        self.assertEqual(proyecto_formato.validar({**replica, "autor": "ana-perez"}), [])
+        recibir_proyecto.recibir(self.raiz, self.paquete(replica), "ana-perez")
+        for partes in (("galeria", "letrero-de-ana", "README.md"), ("galeria", "README.md")):
+            texto = self.leer(*partes).decode("utf-8")
+            self.assertIn("Basado en «", texto, partes)
+            for vivo in ("[Silla](", " @alguien", " #1", " www.ejemplo", "*ya*", "https://ejemplo"):
+                self.assertNotIn(vivo, texto, partes)
+        self.assertEqual(revisar.problemas(self.raiz), [])
+
+    def test_sin_replica_no_hay_aviso(self):
+        recibir_proyecto.recibir(self.raiz, self.paquete(), "ana-perez")
+        self.assertIsNone(proyecto_formato.basado_en(la_receta()))
+        for partes in (("galeria", "letrero-de-ana", "README.md"), ("galeria", "README.md")):
+            self.assertNotIn("Basado en", self.leer(*partes).decode("utf-8"), partes)
 
     def test_una_cuenta_rara_no_entra(self):
         for cuenta in ("", "ana perez", "-ana", "ana-", "ana/../x", "dependabot[bot]", "a" * 40, None):
